@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/features/organizer/adminlogin.tsx","./src/features/organizer/databaseeventsettings.tsx","./src/features/organizer/databasequestionmanager.tsx","./src/features/participant/studentportal.tsx","./src/services/admindata.ts","./src/services/supabase.ts"],"version":"5.9.3"}
