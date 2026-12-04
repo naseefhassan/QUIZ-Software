@@ -1,8 +1,8 @@
 ﻿import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   Activity, ArrowDownToLine, ArrowRight, Bell, BookOpen, Check, ChevronDown,
-  CircleHelp, Clock3, Copy, FileText, Flag, LayoutDashboard, Link2, LockKeyhole,
-  MoreHorizontal, Play, Radio, Search, Settings2, ShieldCheck, Sparkles, Users,
+  CircleHelp, Clock3, Copy, Eye, FileText, Flag, LayoutDashboard, Link2, LockKeyhole,
+  LoaderCircle, MoreHorizontal, Play, Radio, RotateCw, Search, Settings2, ShieldCheck, Sparkles, Users,
   X, Zap,
 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
@@ -10,12 +10,12 @@ import DatabaseQuestionManager from './features/organizer/DatabaseQuestionManage
 const StudentPortal = lazy(() => import('./features/participant/StudentPortal'))
 import DatabaseEventSettings from './features/organizer/DatabaseEventSettings'
 import AdminLogin from './features/organizer/AdminLogin'
-import { loadAdminEvent, type EventRow, type LevelRow, type QuestionRow } from './services/adminData'
+import { loadAdminEvent, type EventRow, type LevelRow, type ParticipantRow, type QuestionRow, type SubmissionRow } from './services/adminData'
 import { supabase, supabaseConfigured } from './services/supabase'
 
 type Round = { id: number; title: string; subtitle: string; kind: string; duration: string; progress: string; state: 'Live' | 'Ready' | 'Locked' }
 const initialRounds: Round[] = [
-  { id: 1, title: 'The HR instinct test', subtitle: '10 quick workplace decisions', kind: 'Rapid decisions', duration: '5 min', progress: 'Question 1 of 10', state: 'Live' },
+  { id: 1, title: 'The HR instinct test', subtitle: '10 quick workplace decisions', kind: 'Rapid decisions', duration: '5 min', progress: 'Question 1 of 10', state: 'Ready' },
   { id: 2, title: 'The missing employee file', subtitle: 'Investigate Alex’s case file', kind: 'Case investigation', duration: '12 min', progress: '6 documents', state: 'Ready' },
   { id: 3, title: 'The HR emergency room', subtitle: 'The Monday morning crisis', kind: 'Team response', duration: '15 min', progress: 'Update at 05:00', state: 'Locked' },
 ]
@@ -28,21 +28,22 @@ const students = [
 
 export default function App() {
   const [rounds, setRounds] = useState(initialRounds)
-  const [activeRound, setActiveRound] = useState(1)
-  const [question, setQuestion] = useState(1)
   const [toast, setToast] = useState('')
   const [search, setSearch] = useState('')
   const [nav, setNav] = useState('Overview')
-  const [showAnswers, setShowAnswers] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!supabaseConfigured)
   const [eventId, setEventId] = useState('')
   const [dbEvent, setDbEvent] = useState<EventRow | null>(null)
   const [dbLevels, setDbLevels] = useState<LevelRow[]>([])
   const [dbQuestions, setDbQuestions] = useState<QuestionRow[]>([])
+  const [dbParticipants, setDbParticipants] = useState<ParticipantRow[]>([])
+  const [dbSubmissions, setDbSubmissions] = useState<SubmissionRow[]>([])
   const [dbLoading, setDbLoading] = useState(false)
   const [dbError, setDbError] = useState('')
-  const live = rounds.find((round) => round.id === activeRound)!
+  const [participantStatusFilter, setParticipantStatusFilter] = useState('all')
+  const [adminRefreshing, setAdminRefreshing] = useState(false)
+  const [expandedResultId, setExpandedResultId] = useState('')
   const visibleStudents = useMemo(() => students.filter((student) => `${student.name} ${student.team}`.toLowerCase().includes(search.toLowerCase())), [search])
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return }
@@ -52,28 +53,27 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !session?.user.id) { setEventId(''); setDbEvent(null); setDbLevels([]); setDbQuestions([]); return }
+    if (!supabase || !session?.user.id) { setEventId(''); setDbEvent(null); setDbLevels([]); setDbQuestions([]); setDbParticipants([]); setDbSubmissions([]); return }
     let active = true
     setDbLoading(true); setDbError('')
     loadAdminEvent(session.user.id).then((data) => {
       if (!active) return
       setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions)
+      setDbParticipants(data.participants); setDbSubmissions(data.submissions)
     setRounds((current) => current.map((round) => {
       const level = data.levels.find((item) => item.level_number === round.id)
       const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
       const count = data.questions.filter((item) => item.level_id === level?.id && item.is_published).length
-      const state: Round['state'] = level?.status === 'live' ? 'Live' : level?.status === 'ready' ? 'Ready' : 'Locked'
+      const state: Round['state'] = data.questions.some((item) => item.level_id === level?.id && item.is_published) ? 'Ready' : 'Locked'
       return { ...round, state, progress: currentQuestion ? `Question ${currentQuestion.position} of ${count}` : round.progress }
     }))
       setRounds((current) => current.map((round) => {
         const level = data.levels.find((item) => item.level_number === round.id)
         const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
         const count = data.questions.filter((item) => item.level_id === level?.id && item.is_published).length
-        const state: Round['state'] = level?.status === 'live' ? 'Live' : level?.status === 'ready' ? 'Ready' : 'Locked'
+        const state: Round['state'] = data.questions.some((item) => item.level_id === level?.id && item.is_published) ? 'Ready' : 'Locked'
         return { ...round, state, progress: currentQuestion ? `Question ${currentQuestion.position} of ${count}` : round.progress }
       }))
-      const liveLevel = data.levels.find((item) => item.status === 'live')
-      if (liveLevel) { setActiveRound(liveLevel.level_number); const currentQuestion = data.questions.find((item) => item.id === liveLevel.current_question_id); if (currentQuestion) setQuestion(currentQuestion.position) }
     }).catch((error: Error) => { if (active) setDbError(error.message) }).finally(() => { if (active) setDbLoading(false) })
     return () => { active = false }
   }, [session?.user.id])
@@ -81,74 +81,6 @@ export default function App() {
   function notify(message: string) {
     setToast(message)
     window.setTimeout(() => setToast(''), 2600)
-  }
-  function setRoundState(id: number, state: Round['state']) {
-    setRounds((current) => current.map((round) => ({ ...round, state: round.id === id ? state : state === 'Live' && round.state === 'Live' ? 'Ready' : round.state })))
-  }
-  async function startRound(id: number) {
-    if (supabase && eventId) {
-      const level = dbLevels.find((item) => item.level_number === id)
-      const published = dbQuestions.filter((item) => item.level_id === level?.id && item.is_published).sort((a, b) => a.position - b.position)
-      if (!level) { notify('This level is not available in the event database'); return }
-      if (!published.length) { notify(`Add and publish at least one question for Level ${id} first`); return }
-      if (id === 2 && !dbLevels.find((item) => item.level_number === 1)?.answers_revealed_at) { notify('Reveal the Level 1 answers before opening Level 2'); return }
-      const timestamp = new Date().toISOString()
-      const other = dbLevels.filter((item) => item.status === 'live' && item.id !== level.id)
-      for (const previous of other) await supabase.from('levels').update({ status: 'completed' }).eq('id', previous.id)
-      const { error } = await supabase.from('levels').update({ status: 'live', started_at: timestamp, current_question_id: published[0].id, current_question_started_at: timestamp, answers_revealed_at: null }).eq('id', level.id)
-      if (error) { notify(error.message); return }
-      await refreshAdminData(); setQuestion(published[0].position)
-    }
-    setActiveRound(id); setRoundState(id, 'Live'); notify(`Level ${id} is now live for participants`)
-  }
-  async function pauseRound(id: number) {
-    const level = dbLevels.find((item) => item.level_number === id)
-    if (supabase && level) {
-      const { error } = await supabase.from('levels').update({ status: 'ready' }).eq('id', level.id)
-      if (error) { notify(error.message); return }
-      await refreshAdminData()
-    }
-    setRoundState(id, 'Ready'); notify(`Level ${id} paused`)
-  }
-  async function nextQuestion() {
-    if (supabase && eventId) {
-      const level = dbLevels.find((item) => item.level_number === activeRound)
-      const published = dbQuestions.filter((item) => item.level_id === level?.id && item.is_published).sort((a, b) => a.position - b.position)
-      const index = published.findIndex((item) => item.id === level?.current_question_id)
-      if (level && index >= 0 && index < published.length - 1) {
-        const next = published[index + 1]
-        const { error } = await supabase.from('levels').update({ current_question_id: next.id, current_question_started_at: new Date().toISOString() }).eq('id', level.id)
-        if (error) { notify(error.message); return }
-        setQuestion(next.position); await refreshAdminData(); notify(`Situation ${next.position} is on screen`); return
-      }
-      if (activeRound === 1) { setShowAnswers(true); notify('Answer key is ready to reveal'); return }
-      if (level) {
-        const { error } = await supabase.from('levels').update({ status: 'completed', current_question_id: null }).eq('id', level.id)
-        if (error) { notify(error.message); return }
-        const nextLevel = dbLevels.find((item) => item.level_number === activeRound + 1)
-        if (nextLevel) await supabase.from('levels').update({ status: 'ready' }).eq('id', nextLevel.id)
-        await refreshAdminData(); notify(`Level ${activeRound} completed`); return
-      }
-    }
-    if (activeRound === 1 && question < 10) {
-      setQuestion((value) => value + 1)
-      setRounds((current) => current.map((round) => round.id === 1 ? { ...round, progress: `Question ${question + 1} of 10` } : round))
-      notify(`Situation ${question + 1} is on screen`)
-    } else if (activeRound === 1) { setShowAnswers(true); notify('Answer key and explanations are ready to reveal') }
-    else notify('Submission window advanced')
-  }
-  async function revealAnswers() {
-    if (supabase && eventId) {
-      const level = dbLevels.find((item) => item.level_number === 1)
-      if (!level) { notify('Level 1 is not available'); return }
-      const now = new Date().toISOString()
-      const { error } = await supabase.from('levels').update({ answers_revealed_at: now, status: 'completed', current_question_id: null }).eq('id', level.id)
-      if (error) { notify(error.message); return }
-      const levelTwo = dbLevels.find((item) => item.level_number === 2)
-      if (levelTwo) await supabase.from('levels').update({ status: 'ready' }).eq('id', levelTwo.id)
-      await refreshAdminData()
-    }
-    setShowAnswers(false); setRoundState(1, 'Locked'); if (dbLevels.find((item) => item.level_number === 2)) setRoundState(2, 'Ready'); notify('Answer key revealed to participants')
   }
   async function signIn(email: string, password: string) {
     if (!supabase) return 'Database connection is not configured.'
@@ -158,28 +90,110 @@ export default function App() {
   async function signOut() { if (supabase) await supabase.auth.signOut() }
   async function refreshAdminData() {
     if (!session?.user.id) return
-    const data = await loadAdminEvent(session.user.id)
-    setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions)
-    setRounds((current) => current.map((round) => {
-      const level = data.levels.find((item) => item.level_number === round.id)
-      const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
-      const count = data.questions.filter((item) => item.level_id === level?.id && item.is_published).length
-      const state: Round['state'] = level?.status === 'live' ? 'Live' : level?.status === 'ready' ? 'Ready' : 'Locked'
-      return { ...round, state, progress: currentQuestion ? `Question ${currentQuestion.position} of ${count}` : round.progress }
-    }))
+    setAdminRefreshing(true)
+    try {
+      const data = await loadAdminEvent(session.user.id)
+      setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions); setDbParticipants(data.participants); setDbSubmissions(data.submissions)
+      setRounds((current) => current.map((round) => {
+        const level = data.levels.find((item) => item.level_number === round.id)
+        const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
+        const count = data.questions.filter((item) => item.level_id === level?.id && item.is_published).length
+        const state: Round['state'] = data.questions.some((item) => item.level_id === level?.id && item.is_published) ? 'Ready' : 'Locked'
+        return { ...round, state, progress: currentQuestion ? `Question ${currentQuestion.position} of ${count}` : round.progress }
+      }))
+    } finally { setAdminRefreshing(false) }
   }
+  const participantRows = useMemo(() => {
+    const possiblePoints = dbQuestions.filter((question) => question.is_published).reduce((total, question) => total + Number(question.points || 0), 0)
+    return dbParticipants.map((participant) => {
+      const answers = dbSubmissions.filter((submission) => submission.participant_id === participant.id)
+      const earnedPoints = answers.reduce((total, answer) => total + Number(answer.score || 0), 0)
+      const score = answers.length && possiblePoints ? Math.round((earnedPoints / possiblePoints) * 100) : null
+      const status = participant.program_status === 'completed' ? 'Completed' : participant.program_status === 'in_progress' ? 'In progress' : participant.program_status === 'level_complete' ? 'Level complete' : participant.program_status === 'level_intro' ? 'Level brief' : 'Not started'
+      const level = participant.current_level > 0 ? `Level ${participant.current_level}` : '—'
+      return { ...participant, status, level, score, answered: answers.length }
+    }).filter((participant) => {
+      const matchesText = `${participant.display_name} ${participant.team_name}`.toLowerCase().includes(search.trim().toLowerCase())
+      const matchesStatus = participantStatusFilter === 'all' || participant.program_status === participantStatusFilter
+      return matchesText && matchesStatus
+    })
+  }, [dbParticipants, dbSubmissions, dbQuestions, search, participantStatusFilter])
+  const resultRows = useMemo(() => {
+    const publishedQuestions = dbQuestions.filter((question) => question.is_published)
+    const totalPossible = publishedQuestions.reduce((sum, question) => sum + Number(question.points || 0), 0)
+    const rows = dbParticipants.map((participant) => {
+      const answers = dbSubmissions.filter((submission) => submission.participant_id === participant.id)
+      const answerByQuestion = new Map(answers.map((answer) => [answer.question_id, answer]))
+      const earned = publishedQuestions.reduce((sum, question) => sum + Number(answerByQuestion.get(question.id)?.score || 0), 0)
+      const total = totalPossible > 0 && answers.length ? Math.round(earned / totalPossible * 100) : null
+      const levelScores = dbLevels.slice().sort((a, b) => a.level_number - b.level_number).map((level) => {
+        const levelQuestions = publishedQuestions.filter((question) => question.level_id === level.id)
+        const possible = levelQuestions.reduce((sum, question) => sum + Number(question.points || 0), 0)
+        const answered = levelQuestions.map((question) => answerByQuestion.get(question.id)).filter(Boolean)
+        const points = answered.reduce((sum, answer) => sum + Number(answer?.score || 0), 0)
+        return possible && answered.length ? Math.round(points / possible * 100) : null
+      })
+      return { ...participant, answers, total, levelScores, completed: participant.program_status === 'completed' }
+    })
+    return rows.sort((a, b) => {
+      if (a.completed !== b.completed) return a.completed ? -1 : 1
+      if (a.completed && b.completed) return (b.total ?? 0) - (a.total ?? 0) || a.display_name.localeCompare(b.display_name)
+      return (b.current_level - a.current_level) || b.last_seen_at.localeCompare(a.last_seen_at)
+    }).map((row, index, sorted) => ({ ...row, rank: row.completed ? sorted.slice(0, index).filter((item) => item.completed).length + 1 : null }))
+  }, [dbParticipants, dbSubmissions, dbQuestions, dbLevels])
+  function displayAnswer(value: unknown) {
+    if (value == null) return 'No answer submitted'
+    return typeof value === 'string' ? value : JSON.stringify(value)
+  }
+  function participantAnswerDetails(row: (typeof resultRows)[number]) {
+    return <div className="answer-review-panel">{dbLevels.slice().sort((a,b)=>a.level_number-b.level_number).map((level)=>{const questions=dbQuestions.filter((question)=>question.level_id===level.id&&question.is_published).sort((a,b)=>a.position-b.position);return <section className="answer-review-level" key={level.id}><h3>Level {level.level_number} · {level.title}</h3>{questions.length===0?<p className="answer-review-empty">No published questions.</p>:questions.map((question)=>{const submitted=row.answers.find((answer)=>answer.question_id===question.id);const correctAnswer=question.correct_answer==null?'Answer key not set':displayAnswer(question.correct_answer);const result=submitted?.score==null?'Not scored':submitted.score>0?'Correct':'Wrong';return <article className="answer-review-question" key={question.id}><div><span className="answer-review-number">Question {question.position}</span><strong>{question.prompt}</strong></div><div className="answer-review-values"><p><b>Participant answer</b><span>{submitted?displayAnswer(submitted.response):'Not answered'}</span></p><p><b>Correct answer</b><span>{correctAnswer}</span></p><span className={`answer-review-result ${result.toLowerCase().replace(' ','-')}`}>{result}</span></div>{question.explanation&&<small className="answer-review-explanation">{question.explanation}</small>}</article>})}</section>})}</div>
+  }
+  function relativeActive(iso: string) {
+    const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
+    if (minutes < 1) return 'Just now'
+    if (minutes < 60) return `${minutes}m ago`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h ago`
+    return `${Math.floor(hours / 24)}d ago`
+  }
+  const participantsPage = !supabaseConfigured || !session ? <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">EVENT REGISTRATION</div><h2>Participants</h2></div></div><div className="participants-empty"><Users size={22}/><strong>Connect Supabase to view registrations</strong><span>Live participant records appear here after the database is configured.</span></div></section>
+    : dbLoading ? <section className="panel page-panel participants-loading"><LoaderCircle className="loading-spinner" size={20}/> Loading participant records…</section>
+    : dbError ? <section className="panel page-panel"><div className="form-error" role="alert">Could not load participants: {dbError}</div></section>
+    : <>
+      <section className="participant-summary-grid"><article className="panel participant-summary-card"><span>Registered</span><strong>{dbParticipants.length}{dbEvent ? ` / ${dbEvent.participant_limit}` : ''}</strong></article><article className="panel participant-summary-card"><span>In progress</span><strong>{dbParticipants.filter((participant) => participant.program_status === 'in_progress').length}</strong></article><article className="panel participant-summary-card"><span>Completed</span><strong>{dbParticipants.filter((participant) => participant.program_status === 'completed').length}</strong></article></section>
+      <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">EVENT REGISTRATION</div><h2>Participants <span className="muted-count">{dbParticipants.length} registered</span></h2></div><button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} {adminRefreshing ? 'Refreshing…' : 'Refresh list'}</button></div>
+        <div className="table-toolbar"><div className="search-box"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or team"/></div><label className="participant-filter">Status<select value={participantStatusFilter} onChange={(event) => setParticipantStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="not_started">Not started</option><option value="level_intro">Reading level brief</option><option value="in_progress">In progress</option><option value="level_complete">Level complete</option><option value="completed">Completed</option></select></label><span className="participant-result-count">{participantRows.length} shown</span></div>
+        <div className="table-wrap"><table className="wide-table"><thead><tr><th>PARTICIPANT</th><th>TEAM</th><th>STATUS</th><th>LEVEL</th><th>ANSWERS</th><th>SCORE</th><th>LAST ACTIVE</th></tr></thead><tbody>{participantRows.map((participant,index) => { const initials=participant.display_name.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase(); const scoreTone=participant.score===null?'score-empty':participant.score>=70?'score-strong':'score-low'; const activeLevelId=dbLevels.find((level)=>level.level_number===participant.current_level)?.id; const levelQuestionCount=dbQuestions.filter((question)=>question.is_published&&question.level_id===activeLevelId).length; const levelAnswerCount=dbSubmissions.filter((answer)=>answer.participant_id===participant.id&&dbQuestions.some((question)=>question.id===answer.question_id&&question.level_id===activeLevelId)).length; return <tr key={participant.id}><td><div className="student-cell"><div className={`avatar ${['blue','green','violet','orange'][index%4]}`}>{initials}</div><span><strong>{participant.display_name}</strong><small>Joined {new Date(participant.joined_at).toLocaleDateString()}</small></span></div></td><td className="submission-time">{participant.team_name || 'Individual'}</td><td><span className={`student-status ${participant.program_status.replaceAll('_','-')}`}><i/> {participant.status}</span></td><td className="submission-time">{participant.level}</td><td className="submission-time">{levelAnswerCount} / {levelQuestionCount || '—'}</td><td><strong className={`participant-score ${scoreTone}`}>{participant.score===null?'—':`${participant.score}%`}</strong></td><td className="submission-time" title={new Date(participant.last_seen_at).toLocaleString()}>{relativeActive(participant.last_seen_at)}</td></tr>})}</tbody></table></div>
+        {participantRows.length===0 && <div className="participants-empty"><Users size={22}/><strong>{dbParticipants.length===0?'No students have joined yet':'No participants match these filters'}</strong><span>{dbParticipants.length===0?'Share the join link to let students register.':'Try a different name or status filter.'}</span></div>}
+        <div className="page-footnote"><Users size={14}/> Progress and scores are calculated from saved participant answers.</div></section>
+      </>
+  const completedResults = resultRows.filter((row) => row.completed && row.total !== null)
+  const completedAverage = completedResults.length ? Math.round(completedResults.reduce((sum, row) => sum + (row.total ?? 0), 0) / completedResults.length) : null
+  const highestScore = completedResults.length ? Math.max(...completedResults.map((row) => row.total ?? 0)) : null
+  const resultsPage = !supabaseConfigured || !session ? <section className="panel page-panel"><div className="participants-empty"><Flag size={22}/><strong>Connect Supabase to view results</strong><span>Leaderboard scores will appear here from saved answer submissions.</span></div></section>
+    : dbLoading ? <section className="panel page-panel participants-loading"><LoaderCircle size={20} className="loading-spinner"/> Loading scores and rankings…</section>
+    : dbError ? <section className="panel page-panel"><div className="form-error" role="alert">Could not load results: {dbError}</div></section>
+    : <>
+      <section className="stats-grid result-stats"><article className="stat-card"><div className="stat-top">Completed participants</div><div className="stat-value">{completedResults.length} <small>/ {dbParticipants.length}</small></div><div className="stat-foot">Finished all three levels</div></article><article className="stat-card"><div className="stat-top">Average final score</div><div className="stat-value">{completedAverage === null ? '—' : <>{completedAverage}<small>%</small></>}</div><div className="stat-foot">Completed participants only</div></article><article className="stat-card"><div className="stat-top">Still in progress</div><div className="stat-value">{dbParticipants.filter((participant) => participant.program_status !== 'completed' && participant.program_status !== 'not_started').length}</div><div className="stat-foot">Started the programme</div></article><article className="stat-card"><div className="stat-top">Highest final score</div><div className="stat-value">{highestScore === null ? '—' : <>{highestScore}<small>%</small></>}</div><div className="stat-foot">Among completed participants</div></article></section>
+      <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">LIVE LEADERBOARD</div><h2>Results & rankings</h2></div><button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} {adminRefreshing ? 'Refreshing…' : 'Refresh results'}</button></div><p className="results-explainer">Completed participants are ranked by total points. Participants still playing are listed below as provisional results.</p>
+        {resultRows.length===0 ? <div className="participants-empty"><Users size={22}/><strong>No participants to rank yet</strong><span>Results appear after students join and submit answers.</span></div> : <div className="table-wrap"><table className="wide-table"><thead><tr><th>RANK</th><th>PARTICIPANT / TEAM</th><th>LEVEL 1</th><th>LEVEL 2</th><th>LEVEL 3</th><th>TOTAL</th><th>STATUS</th><th>ANSWERS</th></tr></thead><tbody>{resultRows.map((row,index)=>{const initials=row.display_name.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase();const isExpanded=expandedResultId===row.id;return [<tr key={`result-${row.id}`}><td>{row.rank?<span className={`rank-badge rank-${row.rank}`}>{String(row.rank).padStart(2,'0')}</span>:<span className="rank-pending">—</span>}</td><td><div className="student-cell"><div className={`avatar ${['blue','green','violet','orange'][index%4]}`}>{initials}</div><span><strong>{row.display_name}</strong><small>{row.team_name||'Individual'}</small></span></div></td>{[0,1,2].map((levelIndex)=><td className="score-cell" key={levelIndex}>{row.levelScores[levelIndex]===null?'—':`${row.levelScores[levelIndex]}%`}</td>)}<td><strong className={`total-score ${row.completed?'':'provisional-score'}`}>{row.total===null?'—':`${row.total}%`}</strong></td><td><span className={`review-state ${row.completed?'reviewed':''}`}>{row.completed?'Final':'In progress'}</span></td><td><button className="answer-review-toggle" onClick={()=>setExpandedResultId(isExpanded?'':row.id)}><Eye size={14}/>{isExpanded?'Hide answers':'View answers'}</button></td></tr>,isExpanded?<tr key={`answers-${row.id}`} className="answer-review-row"><td colSpan={8}>{participantAnswerDetails(row)}</td></tr>:null]})}</tbody></table></div>}
+        <div className="page-footnote"><ShieldCheck size={14}/> Scores use the saved answer keys and published question points. Only completed participants receive a final rank.</div></section>
+      </>
+  const sidebarParticipantCount = !supabaseConfigured ? '0' : dbLoading ? '…' : String(dbParticipants.length)
   if (window.location.pathname.startsWith('/join')) return <Suspense fallback={<main className="login-screen"><div className="login-loading">Opening student check-in…</div></main>}><StudentPortal /></Suspense>
   if (supabaseConfigured && !authReady) return <main className="login-screen"><div className="login-loading">Connecting securely…</div></main>
   if (supabaseConfigured && !session) return <AdminLogin onSignIn={signIn} />
   function exportResults() {
-    const rows = ['Rank,Participant,Team,Status,Score', ...students.map((student, index) => `${index + 1},"${student.name}","${student.team}",${student.status},${student.score}`)]
+    const escapeCsv = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const headers = ['Rank', 'Participant', 'Team', 'Status', 'Level 1', 'Level 2', 'Level 3', 'Total score', 'Answers']
+    const rows = [headers.map(escapeCsv).join(','), ...resultRows.map((row) => [row.rank ?? '', row.display_name, row.team_name, row.completed ? 'Completed' : row.program_status.replaceAll('_', ' '), ...[0, 1, 2].map((index) => row.levelScores[index] === null || row.levelScores[index] === undefined ? '' : `${row.levelScores[index]}%`), row.total === null ? '' : `${row.total}%`, row.answers.length].map(escapeCsv).join(','))]
     const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
     link.download = 'hr-fest-results.csv'
     link.click()
     URL.revokeObjectURL(url)
-    notify('Prototype results downloaded as CSV')
+    notify(`Exported results for ${resultRows.length} participants`)
   }
   async function copyLink() {
     try { await navigator.clipboard.writeText(`${window.location.origin}/join/${dbEvent?.join_code ?? 'HRFEST26'}`); notify('Event link copied') }
@@ -196,7 +210,7 @@ export default function App() {
         <div className="brand"><div className="brand-mark"><span>p</span></div><div><strong>peoplefirst</strong><small>EXPO CONTROL</small></div><button className="icon-btn collapse" aria-label="Collapse sidebar"><MoreHorizontal size={19} /></button></div>
         <div className="workspace"><div className="workspace-icon">H</div><div className="workspace-copy"><strong>HR FEST 2026</strong><span>Event workspace</span></div><ChevronDown size={15} /></div>
         <div className="side-label">WORKSPACE</div>
-        <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => setNav(label)} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">24</i>}</button>)}</nav>
+        <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => setNav(label)} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">{sidebarParticipantCount}</i>}</button>)}</nav>
         <div className="side-label tools-label">EVENT TOOLS</div>
         <button className="nav-item" onClick={() => setNav('Question library')}><BookOpen size={17} strokeWidth={1.8} /><span>Question library</span></button>
         <button className="nav-item" onClick={() => setNav('Event settings')}><Settings2 size={17} strokeWidth={1.8} /><span>Event settings</span></button>
@@ -217,13 +231,13 @@ export default function App() {
             <article className="stat-card"><div className="stat-top"><span>Average score</span><span className="stat-icon orange-icon"><ShieldCheck size={17} /></span></div><div className="stat-value">78<small>%</small></div><div className="stat-foot"><span className="trend">↑ 4.2%</span><span>compared to last round</span></div><div className="score-track"><i /></div></article>
           </section>
 
-          <section className="section-head"><div><div className="section-kicker">LIVE CONTROL ROOM</div><h2>Challenge rounds <span className="live-pill"><i /> LIVE</span></h2><p>Move through each level at your own pace. Participants see updates instantly.</p></div><button className="text-button" onClick={() => setNav('Challenge rounds')}>View all rounds <ArrowRight size={15} /></button></section>
+          <section className="section-head"><div><div className="section-kicker">PROGRAMME SETUP</div><h2>Challenge rounds</h2><p>Participants start once and progress through published questions independently.</p></div><button className="text-button" onClick={() => setNav('Challenge rounds')}>View all rounds <ArrowRight size={15} /></button></section>
           <section className="round-grid">
             {rounds.map((round) => <article key={round.id} className={`round-card ${round.state === 'Live' ? 'round-live' : ''}`}>
               <div className="round-card-top"><div className={`level-icon level-${round.id}`}>{round.id === 1 ? <Zap size={18} /> : round.id === 2 ? <Search size={18} /> : <Activity size={18} />}</div><span className={`state-badge ${round.state.toLowerCase()}`}><i /> {round.state}</span><button className="icon-btn round-more" aria-label="More round options" onClick={() => notify(`Options for Level ${round.id}`)}><MoreHorizontal size={17} /></button></div>
               <div className="round-number">LEVEL 0{round.id} <span>·</span> {round.kind.toUpperCase()}</div><h3>{round.title}</h3><p className="round-subtitle">{round.subtitle}</p>
               <div className="round-meta"><span><Clock3 size={14} /> {round.duration}</span><span><FileText size={14} /> {round.id === 1 ? '10 situations' : round.id === 2 ? '6 evidence items' : 'Action plan'}</span></div>
-              {round.state === 'Live' ? <div className="live-round-progress"><div className="progress-label"><span>{round.progress}</span><strong>{question * 10}%</strong></div><div className="progress-track"><i style={{ width: `${question * 10}%` }} /></div><div className="round-actions"><button className="btn primary full" onClick={nextQuestion}>{activeRound === 1 && question < 10 ? 'Show next situation' : showAnswers ? 'Answers revealed' : 'Reveal answers'} <ArrowRight size={15} /></button><button className="icon-btn pause" aria-label="Pause round" onClick={() => void pauseRound(round.id)}><span>Ⅱ</span></button></div></div> : <div className="round-ready-footer"><span>{round.state === 'Locked' ? <><LockKeyhole size={14} /> Unlock after Level 2</> : <><Check size={14} /> Ready when you are</>}</span>{round.state === 'Ready' && <button className="btn outline" onClick={() => startRound(round.id)}><Play size={14} /> Start level</button>}</div>}
+              <div className="round-ready-footer"><span><Users size={14}/> Participants start and advance questions</span></div>
             </article>)}
           </section>
 
@@ -238,21 +252,22 @@ export default function App() {
           <section className="screen-heading">
             <div><div className="eyebrow"><Sparkles size={14} /> HR FEST 2026 · ORGANIZER WORKSPACE</div><h1>{nav}</h1><p className="welcome-sub">{nav === 'Participants' ? 'Manage registrations and monitor each participant’s progress.' : nav === 'Challenge rounds' ? 'Control the live flow of all three challenge levels.' : nav === 'Results & rankings' ? 'Review scores and prepare the event leaderboard.' : nav === 'Question library' ? 'Review the content planned for each challenge level.' : 'Update the event details participants see when they join.'}</p></div>
             {nav === 'Participants' && <button className="btn primary" onClick={copyLink}><Link2 size={15} /> Share join link</button>}
-            {nav === 'Results & rankings' && <button className="btn primary" onClick={exportResults}><ArrowDownToLine size={15} /> Export CSV</button>}
+            {nav === 'Results & rankings' && <button className="btn primary" disabled={dbLoading || resultRows.length===0} onClick={exportResults}><ArrowDownToLine size={15} /> Export CSV</button>}
             {nav === 'Question library' && !(supabaseConfigured && session) && <button className="btn primary" onClick={() => notify('Question editor becomes available after Supabase setup')}><FileText size={15} /> Add content</button>}
           </section>
-          {nav === 'Participants' && <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">EVENT REGISTRATION</div><h2>Participants <span className="muted-count">24 registered</span></h2></div><button className="filter-btn" onClick={() => notify('Showing all participant statuses')}>All statuses <ChevronDown size={14} /></button></div><div className="table-toolbar"><div className="search-box"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search participants or teams" /></div></div><div className="table-wrap"><table className="wide-table"><thead><tr><th>PARTICIPANT</th><th>TEAM</th><th>STATUS</th><th>LEVEL</th><th>SCORE</th><th>LAST ACTIVE</th></tr></thead><tbody>{visibleStudents.map((student, index) => <tr key={student.name}><td><div className="student-cell"><div className={`avatar ${student.tone}`}>{student.initials}</div><span><strong>{student.name}</strong><small>{student.name.toLowerCase().replace(' ', '.')}@student.edu</small></span></div></td><td className="submission-time">{student.team}</td><td><span className={`student-status ${student.status.toLowerCase()}`}><i /> {student.status}</span></td><td className="submission-time">{index < 2 ? 'Level 1' : 'Not started'}</td><td className="submission-time">{student.score}</td><td className="submission-time">{index === 0 ? 'Just now' : `${index * 3} min ago`}</td></tr>)}</tbody></table></div><div className="page-footnote"><Users size={14} /> Prototype list; live registrations will connect when the backend is added.</div></section>}
-          {nav === 'Challenge rounds' && <section className="round-list-page">{rounds.map((round) => <article className={`panel round-detail ${round.state === 'Live' ? 'selected-round' : ''}`} key={round.id}><div className={`level-icon level-${round.id}`}>{round.id === 1 ? <Zap size={18} /> : round.id === 2 ? <Search size={18} /> : <Activity size={18} />}</div><div className="round-detail-copy"><div className="round-number">LEVEL 0{round.id} · {round.kind.toUpperCase()}</div><h2>{round.title}</h2><p>{round.id === 1 ? 'Reveal ten workplace situations one by one, then reveal the answer key.' : round.id === 2 ? 'Participants investigate Alex’s file before the organizer releases secret evidence.' : 'Participants submit an initial response, receive the five-minute update, then submit a final action plan.'}</p><div className="round-meta"><span><Clock3 size={14} /> {round.duration}</span><span><FileText size={14} /> {round.progress}</span><span className={`state-badge ${round.state.toLowerCase()}`}><i /> {round.state}</span></div></div><div className="round-detail-actions">{round.state === 'Live' ? <><button className="btn primary" onClick={() => { setActiveRound(round.id); void nextQuestion() }}>{round.id === 1 ? (question >= dbQuestions.filter((item) => item.level_id === dbLevels.find((level) => level.level_number === 1)?.id && item.is_published).length ? 'Reveal answers' : 'Show next situation') : 'Advance to next step'} <ArrowRight size={14}/></button><button className="btn secondary" onClick={() => void pauseRound(round.id)}>Pause round</button><span className="control-hint">Students update automatically</span></> : <button className="btn primary" disabled={round.state === 'Locked'} onClick={() => void startRound(round.id)}><Play size={14} /> {round.state === 'Locked' ? 'Locked' : 'Start level'}</button>}</div></article>)}</section>}
-          {nav === 'Results & rankings' && <><section className="stats-grid result-stats"><article className="stat-card"><div className="stat-top">Completed participants</div><div className="stat-value">12 <small>/ 24</small></div><div className="stat-foot">50% completed all rounds</div></article><article className="stat-card"><div className="stat-top">Average total score</div><div className="stat-value">78<small>%</small></div><div className="stat-foot">Across completed submissions</div></article><article className="stat-card"><div className="stat-top">Awaiting review</div><div className="stat-value">8</div><div className="stat-foot">Written responses need scoring</div></article><article className="stat-card"><div className="stat-top">Tied rankings</div><div className="stat-value">2</div><div className="stat-foot">Use the agreed tie-break rule</div></article></section><section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">PROVISIONAL LEADERBOARD</div><h2>Results & rankings</h2></div></div><div className="table-wrap"><table className="wide-table"><thead><tr><th>RANK</th><th>PARTICIPANT / TEAM</th><th>LEVEL 1</th><th>LEVEL 2</th><th>LEVEL 3</th><th>TOTAL</th><th>REVIEW</th></tr></thead><tbody>{[{...students[3],l1:92,l2:88,l3:91,total:91},{...students[1],l1:86,l2:80,l3:80,total:82},{...students[0],l1:78,l2:74,l3:0,total:76},{...students[2],l1:73,l2:0,l3:0,total:73}].map((student,index)=><tr key={student.name}><td><span className={`rank-badge rank-${index+1}`}>{String(index+1).padStart(2,'0')}</span></td><td><div className="student-cell"><div className={`avatar ${student.tone}`}>{student.initials}</div><span><strong>{student.name}</strong><small>{student.team}</small></span></div></td><td className="score-cell">{student.l1}</td><td className="score-cell">{student.l2 || '—'}</td><td className="score-cell">{student.l3 || '—'}</td><td><strong className="total-score">{student.total}%</strong></td><td><span className={`review-state ${index < 2 ? 'reviewed' : ''}`}>{index < 2 ? 'Reviewed' : 'In progress'}</span></td></tr>)}</tbody></table></div><div className="page-footnote"><ShieldCheck size={14} /> Prototype scores only; final rankings will use saved submissions and the approved rubric.</div></section></>}
+          {nav === 'Participants' && participantsPage}
+          {nav === 'Challenge rounds' && <section className="round-list-page">{rounds.map((round) => <article className={`panel round-detail ${round.state === 'Live' ? 'selected-round' : ''}`} key={round.id}><div className={`level-icon level-${round.id}`}>{round.id === 1 ? <Zap size={18} /> : round.id === 2 ? <Search size={18} /> : <Activity size={18} />}</div><div className="round-detail-copy"><div className="round-number">LEVEL 0{round.id} · {round.kind.toUpperCase()}</div><h2>{round.title}</h2><p>{round.id === 1 ? 'Reveal ten workplace situations one by one, then reveal the answer key.' : round.id === 2 ? 'Participants investigate Alex’s file before the organizer releases secret evidence.' : 'Participants submit an initial response, receive the five-minute update, then submit a final action plan.'}</p><div className="round-meta"><span><Clock3 size={14} /> {round.duration}</span><span><FileText size={14} /> {round.progress}</span><span className={`state-badge ${round.state.toLowerCase()}`}><i /> {round.state}</span></div></div><div className="round-detail-actions"><span className="control-hint">Participants start once and advance their own questions.</span></div></article>)}</section>}
+          {nav === 'Results & rankings' && resultsPage}
           {nav === 'Question library' && (supabaseConfigured && session ? (dbLoading ? <div className="panel page-panel">Loading saved question bank…</div> : eventId ? <DatabaseQuestionManager eventId={eventId} levels={dbLevels} questions={dbQuestions} refresh={refreshAdminData} notify={notify} /> : <div className="panel page-panel form-error">Database setup issue: {dbError || 'No event is available for this admin.'}</div>) : <section className="library-grid">{[{n:'LEVEL 01',title:'The HR instinct test',icon:<Zap size={18}/>,color:'level-1',count:'10 situations',detail:'Green / Red decisions, including 2 context-dependent cases.',status:'Ready to review'},{n:'LEVEL 02',title:'The missing employee file',icon:<Search size={18}/>,color:'level-2',count:'6 evidence items',detail:'Attendance, complaint, employee statement, evaluation, policy, and emails.',status:'Case content needed'},{n:'LEVEL 03',title:'The HR emergency room',icon:<Activity size={18}/>,color:'level-3',count:'15 minute scenario',detail:'Initial action, reasoning, extra steps, measures, and the five-minute update.',status:'Scenario ready'}].map((item)=><article className="panel library-card" key={item.n}><div className={`level-icon ${item.color}`}>{item.icon}</div><div className="round-number">{item.n}</div><h2>{item.title}</h2><p>{item.detail}</p><div className="library-card-foot"><span><FileText size={14}/>{item.count}</span><button className="text-button" onClick={() => notify(`${item.title}: connect Supabase to edit content`)}>Review content <ArrowRight size={14}/></button></div><div className="page-footnote"><Check size={13}/>{item.status}</div></article>)}</section>)}
           {nav === 'Event settings' && (supabaseConfigured && session ? (dbLoading ? <div className="panel page-panel">Loading event settings…</div> : dbEvent ? <DatabaseEventSettings event={dbEvent} refresh={refreshAdminData} notify={notify} /> : <div className="panel page-panel form-error">{dbError || 'No event is available for this admin.'}</div>) : <section className="panel settings-panel"><div className="panel-head"><div><div className="section-kicker">EVENT CONFIGURATION</div><h2>Event details</h2></div><span className="state-badge ready"><i /> Demo</span></div><p className="welcome-sub">Connect Supabase to save event details and publish the join code.</p></section>)}
           <footer className="page-footer"><span><LockKeyhole size={13} /> Organizer view · Only event admins can see this</span><span>People First <i>·</i> HR Fest 2026</span></footer>
         </div>}      </main>
       {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}<button onClick={() => setToast('')} aria-label="Dismiss"><X size={15} /></button></div>}
-      {showAnswers && <div className="modal-scrim" onClick={() => setShowAnswers(false)}><div className="answer-modal" onClick={(event) => event.stopPropagation()}><div className="modal-icon"><Sparkles size={20} /></div><button className="icon-btn modal-close" onClick={() => setShowAnswers(false)} aria-label="Close"><X size={18} /></button><div className="section-kicker">LEVEL 01 · ANSWER REVEAL</div><h2>Time to reveal the answers.</h2><p>Participants will now see the correct response and a short explanation for every situation.</p><div className="reveal-summary"><div><span>Situations</span><strong>10</strong></div><div><span>Tricky cases</span><strong>2</strong></div><div><span>Responses</span><strong>24</strong></div></div><div className="modal-actions"><button className="btn secondary" onClick={() => setShowAnswers(false)}>Not yet</button><button className="btn primary" onClick={() => void revealAnswers()}>Reveal answer key <ArrowRight size={15} /></button></div><div className="modal-note"><LockKeyhole size={13} /> This action is visible to participants and can’t be undone.</div></div></div>}
     </div>
   )
 }
+
+
 
 
 
