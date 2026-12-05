@@ -13,17 +13,11 @@ import AdminLogin from './features/organizer/AdminLogin'
 import { loadAdminEvent, type EventRow, type LevelRow, type ParticipantRow, type QuestionRow, type SubmissionRow } from './services/adminData'
 import { supabase, supabaseConfigured } from './services/supabase'
 
-type Round = { id: number; title: string; subtitle: string; kind: string; duration: string; progress: string; state: 'Live' | 'Ready' | 'Locked' }
+type Round = { id: number; title: string; subtitle: string; kind: string; duration: string; progress: string; state: 'Live' | 'Ready' | 'Locked' | 'Completed' }
 const initialRounds: Round[] = [
   { id: 1, title: 'The HR instinct test', subtitle: '10 quick workplace decisions', kind: 'Rapid decisions', duration: '5 min', progress: 'Question 1 of 10', state: 'Ready' },
   { id: 2, title: 'The missing employee file', subtitle: 'Investigate Alex’s case file', kind: 'Case investigation', duration: '12 min', progress: '6 documents', state: 'Ready' },
   { id: 3, title: 'The HR emergency room', subtitle: 'The Monday morning crisis', kind: 'Team response', duration: '15 min', progress: 'Update at 05:00', state: 'Locked' },
-]
-const students = [
-  { initials: 'AS', name: 'Aarav Shah', team: 'Team Northstar', status: 'Working', score: '—', tone: 'blue' },
-  { initials: 'PK', name: 'Priya Kapoor', team: 'Team Catalyst', status: 'Submitted', score: '82%', tone: 'green' },
-  { initials: 'RV', name: 'Rohan Verma', team: 'Team Orbit', status: 'Working', score: '—', tone: 'violet' },
-  { initials: 'MI', name: 'Meera Iyer', team: 'Team Luminary', status: 'Submitted', score: '91%', tone: 'orange' },
 ]
 
 export default function App() {
@@ -44,7 +38,6 @@ export default function App() {
   const [participantStatusFilter, setParticipantStatusFilter] = useState('all')
   const [adminRefreshing, setAdminRefreshing] = useState(false)
   const [expandedResultId, setExpandedResultId] = useState('')
-  const visibleStudents = useMemo(() => students.filter((student) => `${student.name} ${student.team}`.toLowerCase().includes(search.toLowerCase())), [search])
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return }
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true) })
@@ -156,6 +149,48 @@ export default function App() {
     if (hours < 24) return `${hours}h ago`
     return `${Math.floor(hours / 24)}d ago`
   }
+  const activeParticipantCount = dbParticipants.filter((participant) => {
+    const activeRecently = Date.now() - new Date(participant.last_seen_at).getTime() < 5 * 60_000
+    return activeRecently && !['completed', 'not_started'].includes(participant.program_status)
+  }).length
+  const submittedCount = dbSubmissions.length
+  const possiblePoints = dbQuestions.filter((question) => question.is_published).reduce((sum, question) => sum + Number(question.points || 0), 0)
+  const scoredParticipantPercentages = dbParticipants.map((participant) => {
+    const submissions = dbSubmissions.filter((submission) => submission.participant_id === participant.id)
+    if (!submissions.length || !possiblePoints) return null
+    const points = submissions.reduce((sum, submission) => sum + Number(submission.score || 0), 0)
+    return Math.round(points / possiblePoints * 100)
+  }).filter((score): score is number => score !== null)
+  const overviewAverage = scoredParticipantPercentages.length ? Math.round(scoredParticipantPercentages.reduce((sum, score) => sum + score, 0) / scoredParticipantPercentages.length) : null
+  const overviewRounds = rounds.map((round) => {
+    const level = dbLevels.find((item) => item.level_number === round.id)
+    const questions = dbQuestions.filter((question) => question.level_id === level?.id && question.is_published)
+    const currentQuestion = questions.find((question) => question.id === level?.current_question_id)
+    const isLive = level?.status === 'live'
+    const isReady = questions.length > 0
+    const duration = level?.duration_seconds ? `${Math.round(level.duration_seconds / 60)} min` : round.duration
+    return {
+      ...round,
+      title: level?.title || round.title,
+      subtitle: level?.instructions?.trim() || round.subtitle,
+      duration,
+      state: (isLive ? 'Live' : level?.status === 'completed' ? 'Completed' : isReady ? 'Ready' : 'Locked') as Round['state'],
+      progress: `${questions.length} published${currentQuestion ? ` · Question ${currentQuestion.position} active` : ''}`,
+      questionCount: questions.length,
+    }
+  })
+  const overviewParticipants = dbParticipants.filter((participant) => `${participant.display_name} ${participant.team_name}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 5)
+  const recentActivities = [
+    ...dbSubmissions.map((submission) => {
+      const participant = dbParticipants.find((item) => item.id === submission.participant_id)
+      const question = dbQuestions.find((item) => item.id === submission.question_id)
+      const level = dbLevels.find((item) => item.id === question?.level_id)
+      if (!participant) return null
+      return { id: `answer-${submission.participant_id}-${submission.question_id}`, kind: 'answer' as const, at: submission.submitted_at, title: <><strong>{participant.display_name}</strong> submitted <b>{question ? `Question ${question.position}` : 'an answer'}</b></>, detail: `${level ? `Level ${level.level_number} · ${level.title}` : 'Answer submitted'}${participant.team_name ? ` · ${participant.team_name}` : ''}` }
+    }),
+    ...dbParticipants.map((participant) => ({ id: `join-${participant.id}`, kind: 'join' as const, at: participant.joined_at, title: <><strong>{participant.display_name}</strong> joined the event</>, detail: participant.team_name || 'Individual participant' })),
+  ].filter((activity): activity is NonNullable<typeof activity> => activity !== null)
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, 5)
   const participantsPage = !supabaseConfigured || !session ? <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">EVENT REGISTRATION</div><h2>Participants</h2></div></div><div className="participants-empty"><Users size={22}/><strong>Connect Supabase to view registrations</strong><span>Live participant records appear here after the database is configured.</span></div></section>
     : dbLoading ? <section className="panel page-panel participants-loading"><LoaderCircle className="loading-spinner" size={20}/> Loading participant records…</section>
     : dbError ? <section className="panel page-panel"><div className="form-error" role="alert">Could not load participants: {dbError}</div></section>
@@ -197,7 +232,7 @@ export default function App() {
   }
   async function copyLink() {
     try { await navigator.clipboard.writeText(`${window.location.origin}/join/${dbEvent?.join_code ?? 'HRFEST26'}`); notify('Event link copied') }
-    catch { notify('Event link: expo.peoplefirst.app/join/HRFEST26') }
+    catch { notify(`${window.location.origin}/join/${dbEvent?.join_code ?? 'HRFEST26'}`) }
   }
 
   const navItems = [
@@ -208,7 +243,7 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><span>p</span></div><div><strong>peoplefirst</strong><small>EXPO CONTROL</small></div><button className="icon-btn collapse" aria-label="Collapse sidebar"><MoreHorizontal size={19} /></button></div>
-        <div className="workspace"><div className="workspace-icon">H</div><div className="workspace-copy"><strong>HR FEST 2026</strong><span>Event workspace</span></div><ChevronDown size={15} /></div>
+        <div className="workspace"><div className="workspace-icon">{(dbEvent?.title || 'H').slice(0,1).toUpperCase()}</div><div className="workspace-copy"><strong>{dbEvent?.title || 'HR Fest 2026'}</strong><span>Event workspace</span></div><ChevronDown size={15} /></div>
         <div className="side-label">WORKSPACE</div>
         <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => setNav(label)} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">{sidebarParticipantCount}</i>}</button>)}</nav>
         <div className="side-label tools-label">EVENT TOOLS</div>
@@ -216,37 +251,39 @@ export default function App() {
         <button className="nav-item" onClick={() => setNav('Event settings')}><Settings2 size={17} strokeWidth={1.8} /><span>Event settings</span></button>
         <div className="sidebar-spacer" />
         <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><strong>Need a hand?</strong><p>We’re here to help your event run smoothly.</p><button onClick={() => notify('Support details will be added')}>Visit help center <ArrowRight size={14} /></button></div>
-        <button className="profile"><div className="avatar admin">JD</div><span><strong>Jordan Davis</strong><small>Event administrator</small></span><MoreHorizontal size={18} className="profile-more" /></button>
+        <button className="profile"><div className="avatar admin">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div><span><strong>{session?.user.user_metadata?.full_name || session?.user.email || 'Event administrator'}</strong><small>Event administrator</small></span><MoreHorizontal size={18} className="profile-more" /></button>
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumbs"><span>HR Fest 2026</span><span className="slash">/</span><strong>{nav}</strong></div><div className="top-actions"><div className="event-status"><i /> Event in progress</div><button className="icon-btn notification" aria-label="Notifications" onClick={() => notify('You’re all caught up')}><Bell size={18} /><b /></button><div className="avatar admin small">JD</div>{session && <button className="signout-button" onClick={signOut}>Sign out</button>}</div></header>
+        <header className="topbar"><div className="breadcrumbs"><span>{dbEvent?.title || 'HR Fest 2026'}</span><span className="slash">/</span><strong>{nav}</strong></div><div className="top-actions"><div className="event-status"><i /> {dbEvent?.status === 'published' ? 'Event published' : dbEvent?.status || 'Event workspace'}</div><button className="icon-btn notification" aria-label="Notifications" onClick={() => notify('You’re all caught up')}><Bell size={18} /><b /></button><div className="avatar admin small">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div>{session && <button className="signout-button" onClick={signOut}>Sign out</button>}</div></header>
         <div className="content" style={{ display: nav === 'Overview' ? '' : 'none' }}>
-          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14} /> THURSDAY, 12 MARCH 2026 <span className="eyebrow-dot">•</span> MUMBAI</div><h1>Good morning, Jordan <span className="wave">✳</span></h1><p className="welcome-sub">Your event is underway. Here’s what’s happening right now.</p></div><div className="welcome-actions"><button className="btn secondary" onClick={exportResults}><ArrowDownToLine size={16} /> Export results</button><button className="btn primary" onClick={copyLink}><Link2 size={16} /> Share event link</button></div></section>
+          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14} /> {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>Welcome, {(session?.user.user_metadata?.full_name || session?.user.email?.split('@')[0] || 'organizer').toString().split(/[ ._-]/)[0]} <span className="wave">✳</span></h1><p className="welcome-sub">{dbEvent ? `${dbEvent.title} · ${dbEvent.join_code ? `Join code ${dbEvent.join_code}` : 'Event overview'}` : 'Your event overview and live participant activity.'}</p></div><div className="welcome-actions"><button className="btn secondary" disabled={dbLoading || resultRows.length === 0} onClick={exportResults}><ArrowDownToLine size={16} /> Export results</button><button className="btn primary" onClick={copyLink}><Link2 size={16} /> Share event link</button>{session && <button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} Refresh</button>}</div></section>
 
+          {dbLoading ? <section className="overview-loading"><LoaderCircle size={18} className="loading-spinner"/> Loading event overview…</section> : dbError ? <section className="panel page-panel"><div className="form-error" role="alert">Could not load event overview: {dbError}</div><button className="filter-btn" onClick={() => void refreshAdminData()}>Try again</button></section> : <>
           <section className="stats-grid">
-            <article className="stat-card"><div className="stat-top"><span>Registered participants</span><span className="stat-icon blue-icon"><Users size={17} /></span></div><div className="stat-value">24 <small>/ 30</small></div><div className="stat-foot"><span className="trend"><Activity size={13} /> 80%</span><span>of expected participants</span><div className="mini-avatars"><i>AS</i><i>PK</i><i>+22</i></div></div><div className="stat-line"><i style={{ width: '80%' }} /></div></article>
-            <article className="stat-card"><div className="stat-top"><span>Currently participating</span><span className="stat-icon green-icon"><Radio size={17} /></span></div><div className="stat-value">18</div><div className="stat-foot"><span className="live-text"><i /> 18 active now</span><span>across all 3 levels</span></div><div className="sparkline"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></article>
-            <article className="stat-card"><div className="stat-top"><span>Submissions received</span><span className="stat-icon violet-icon"><FileText size={17} /></span></div><div className="stat-value">42</div><div className="stat-foot"><span className="trend">+12</span><span>in the last 10 minutes</span></div><div className="submission-bars"><i style={{ height: '36%' }} /><i style={{ height: '60%' }} /><i style={{ height: '46%' }} /><i style={{ height: '78%' }} /><i style={{ height: '51%' }} /><i style={{ height: '90%' }} /><i style={{ height: '66%' }} /><i style={{ height: '100%' }} /><i style={{ height: '72%' }} /><i style={{ height: '83%' }} /><i style={{ height: '57%' }} /><i style={{ height: '96%' }} /><i style={{ height: '76%' }} /></div></article>
-            <article className="stat-card"><div className="stat-top"><span>Average score</span><span className="stat-icon orange-icon"><ShieldCheck size={17} /></span></div><div className="stat-value">78<small>%</small></div><div className="stat-foot"><span className="trend">↑ 4.2%</span><span>compared to last round</span></div><div className="score-track"><i /></div></article>
+            <article className="stat-card"><div className="stat-top"><span>Registered participants</span><span className="stat-icon blue-icon"><Users size={17} /></span></div><div className="stat-value">{dbParticipants.length} <small>/ {dbEvent?.participant_limit ?? 100}</small></div><div className="stat-foot"><span className="trend"><Activity size={13} /> {dbEvent?.participant_limit ? Math.round(dbParticipants.length / dbEvent.participant_limit * 100) : 0}%</span><span>of participant limit</span></div><div className="stat-line"><i style={{ width: `${Math.min(100, dbEvent?.participant_limit ? dbParticipants.length / dbEvent.participant_limit * 100 : 0)}%` }} /></div></article>
+            <article className="stat-card"><div className="stat-top"><span>Active participants</span><span className="stat-icon green-icon"><Radio size={17} /></span></div><div className="stat-value">{activeParticipantCount}</div><div className="stat-foot"><span className="live-text"><i /> Active in last 5 min</span><span>{dbParticipants.filter((participant) => participant.program_status === 'completed').length} completed</span></div><div className="sparkline" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></article>
+            <article className="stat-card"><div className="stat-top"><span>Answers submitted</span><span className="stat-icon violet-icon"><FileText size={17} /></span></div><div className="stat-value">{submittedCount}</div><div className="stat-foot"><span className="trend">{dbQuestions.filter((question) => question.is_published).length}</span><span>published questions</span></div><div className="submission-bars" aria-hidden="true">{Array.from({ length: 13 }, (_, index) => <i key={index} style={{ height: `${submittedCount ? Math.min(100, 18 + ((index * 17 + submittedCount) % 76)) : 12}%` }} />)}</div></article>
+            <article className="stat-card"><div className="stat-top"><span>Average score</span><span className="stat-icon orange-icon"><ShieldCheck size={17} /></span></div><div className="stat-value">{overviewAverage === null ? '—' : <>{overviewAverage}<small>%</small></>}</div><div className="stat-foot"><span className="trend">{scoredParticipantPercentages.length}</span><span>participants with answers</span></div><div className="score-track"><i style={{ width: `${overviewAverage ?? 0}%` }} /></div></article>
           </section>
 
           <section className="section-head"><div><div className="section-kicker">PROGRAMME SETUP</div><h2>Challenge rounds</h2><p>Participants start once and progress through published questions independently.</p></div><button className="text-button" onClick={() => setNav('Challenge rounds')}>View all rounds <ArrowRight size={15} /></button></section>
           <section className="round-grid">
-            {rounds.map((round) => <article key={round.id} className={`round-card ${round.state === 'Live' ? 'round-live' : ''}`}>
+            {overviewRounds.map((round) => <article key={round.id} className={`round-card ${round.state === 'Live' ? 'round-live' : ''}`}>
               <div className="round-card-top"><div className={`level-icon level-${round.id}`}>{round.id === 1 ? <Zap size={18} /> : round.id === 2 ? <Search size={18} /> : <Activity size={18} />}</div><span className={`state-badge ${round.state.toLowerCase()}`}><i /> {round.state}</span><button className="icon-btn round-more" aria-label="More round options" onClick={() => notify(`Options for Level ${round.id}`)}><MoreHorizontal size={17} /></button></div>
               <div className="round-number">LEVEL 0{round.id} <span>·</span> {round.kind.toUpperCase()}</div><h3>{round.title}</h3><p className="round-subtitle">{round.subtitle}</p>
-              <div className="round-meta"><span><Clock3 size={14} /> {round.duration}</span><span><FileText size={14} /> {round.id === 1 ? '10 situations' : round.id === 2 ? '6 evidence items' : 'Action plan'}</span></div>
+              <div className="round-meta"><span><Clock3 size={14} /> {round.duration}</span><span><FileText size={14} /> {round.questionCount} published questions</span></div>
               <div className="round-ready-footer"><span><Users size={14}/> Participants start and advance questions</span></div>
             </article>)}
           </section>
 
           <section className="lower-grid">
-            <article className="panel participants-panel"><div className="panel-head"><div><div className="section-kicker">PARTICIPANT ACTIVITY</div><h2>Recent participants <span className="muted-count">24</span></h2></div><button className="text-button" onClick={() => setNav('Participants')}>See all <ArrowRight size={14} /></button></div><div className="table-toolbar"><div className="search-box"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search participants or teams" /></div><button className="filter-btn" onClick={() => notify('Showing all participant statuses')}>All statuses <ChevronDown size={14} /></button></div><div className="table-wrap"><table><thead><tr><th>PARTICIPANT / TEAM</th><th>STATUS</th><th>LAST SUBMISSION</th><th /></tr></thead><tbody>{visibleStudents.map((student) => <tr key={student.name}><td><div className="student-cell"><div className={`avatar ${student.tone}`}>{student.initials}</div><span><strong>{student.name}</strong><small>{student.team}</small></span></div></td><td><span className={`student-status ${student.status.toLowerCase()}`}><i /> {student.status}</span></td><td className="submission-time">{student.score === '—' ? 'Just now' : `Score ${student.score}`}</td><td><button className="icon-btn row-more" aria-label={`More options for ${student.name}`} onClick={() => notify(`Participant details for ${student.name}`)}><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div><button className="mobile-view-all" onClick={() => setNav('Participants')}>View all participants <ArrowRight size={14} /></button></article>
+            <article className="panel participants-panel"><div className="panel-head"><div><div className="section-kicker">PARTICIPANT ACTIVITY</div><h2>Recent participants <span className="muted-count">{dbParticipants.length}</span></h2></div><button className="text-button" onClick={() => setNav('Participants')}>See all <ArrowRight size={14} /></button></div><div className="table-toolbar"><div className="search-box"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search participants or teams" /></div><span className="participant-result-count">Latest 5</span></div><div className="table-wrap"><table><thead><tr><th>PARTICIPANT / TEAM</th><th>STATUS</th><th>LAST ACTIVE</th><th /></tr></thead><tbody>{overviewParticipants.map((participant, index) => { const initials = participant.display_name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(); const status = participant.program_status === 'completed' ? 'Completed' : participant.program_status === 'not_started' ? 'Not started' : 'In progress'; return <tr key={participant.id}><td><div className="student-cell"><div className={`avatar ${['blue','green','violet','orange'][index%4]}`}>{initials}</div><span><strong>{participant.display_name}</strong><small>{participant.team_name || 'Individual'}</small></span></div></td><td><span className={`student-status ${participant.program_status.replaceAll('_','-')}`}><i /> {status}</span></td><td className="submission-time" title={new Date(participant.last_seen_at).toLocaleString()}>{relativeActive(participant.last_seen_at)}</td><td><button className="icon-btn row-more" aria-label={`View ${participant.display_name}`} onClick={() => setNav('Participants')}><ArrowRight size={15} /></button></td></tr>})}</tbody></table></div>{overviewParticipants.length === 0 && <div className="participants-empty"><Users size={22}/><strong>{dbParticipants.length ? 'No participant matches your search' : 'No students have joined yet'}</strong><span>{dbParticipants.length ? 'Try another name or team.' : 'Share the event link so students can join.'}</span></div>}<button className="mobile-view-all" onClick={() => setNav('Participants')}>View all participants <ArrowRight size={14} /></button></article>
 
-            <article className="panel activity-panel"><div className="panel-head"><div><div className="section-kicker">EVENT FEED</div><h2>Live activity</h2></div><button className="icon-btn" aria-label="Activity options" onClick={() => notify('Activity feed options')}><MoreHorizontal size={17} /></button></div><div className="activity-list"><div className="activity-item"><div className="activity-marker marker-green"><Check size={13} /></div><div className="activity-copy"><p><strong>Meera Iyer</strong> submitted <b>Situation 1</b></p><span>Level 1 · Team Luminary</span></div><time>2m ago</time></div><div className="activity-item"><div className="activity-marker marker-blue"><Users size={13} /></div><div className="activity-copy"><p><strong>Team Catalyst</strong> joined the event</p><span>Priya Kapoor and 3 teammates</span></div><time>5m ago</time></div><div className="activity-item"><div className="activity-marker marker-violet"><FileText size={13} /></div><div className="activity-copy"><p><strong>Rohan Verma</strong> started <b>Level 1</b></p><span>The HR instinct test</span></div><time>8m ago</time></div><div className="activity-item"><div className="activity-marker marker-orange"><Copy size={13} /></div><div className="activity-copy"><p>Event link was copied</p><span>By Jordan Davis</span></div><time>12m ago</time></div></div><button className="activity-footer" onClick={() => notify('Showing the full event history')}>View event history <ArrowRight size={14} /></button></article>
+            <article className="panel activity-panel"><div className="panel-head"><div><div className="section-kicker">EVENT FEED</div><h2>Recent activity</h2></div><button className="icon-btn" disabled={adminRefreshing} aria-label="Refresh activity" onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle className="loading-spinner" size={16}/> : <RotateCw size={16}/>}</button></div><div className="activity-list">{recentActivities.map((activity) => <div className="activity-item" key={activity.id}><div className={`activity-marker ${activity.kind === 'answer' ? 'marker-green' : 'marker-blue'}`}>{activity.kind === 'answer' ? <Check size={13}/> : <Users size={13}/>}</div><div className="activity-copy"><p>{activity.title}</p><span>{activity.detail}</span></div><time title={new Date(activity.at).toLocaleString()}>{relativeActive(activity.at)}</time></div>)}</div>{recentActivities.length === 0 && <div className="participants-empty"><Activity size={20}/><strong>No activity yet</strong><span>Joins and answer submissions will appear here.</span></div>}<div className="activity-footer">Activity is based on saved joins and answers</div></article>
           </section>
-          <footer className="page-footer"><span><LockKeyhole size={13} /> Organizer view · Only you and event admins can see this page</span><span>People First <i>·</i> HR Fest 2026</span></footer>
+          </>}
+          <footer className="page-footer"><span><LockKeyhole size={13} /> Organizer view · Only you and event admins can see this page</span><span>People First <i>·</i> {dbEvent?.title || 'HR Fest 2026'}</span></footer>
         </div>
         {nav !== 'Overview' && <div className="content page-content">
           <section className="screen-heading">
