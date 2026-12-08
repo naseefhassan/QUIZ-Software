@@ -27,3 +27,40 @@
 
 .overview-loading{min-height:180px;display:flex;align-items:center;justify-content:center;gap:9px;color:#77847f;font-size:11px}.state-badge.completed{background:#eef2f0;color:#637169}.state-badge.completed i{background:#839189}
 
+
+/* Keep the full organizer sidebar available through an off-canvas drawer on phones. */
+.mobile-sidebar-toggle,.mobile-sidebar-scrim{display:none}
+.fixed-option{display:flex!important;align-items:center;gap:8px;min-width:0}
+.fixed-option>span,.fixed-option>input{flex:1;min-width:0}
+.option-swatch{width:9px;height:9px;border-radius:50%;flex:none;background:#45a776}
+.fixed-option.red .option-swatch{background:#d8665e}
+.saved-descriptions{display:flex!important;align-items:center;gap:6px;flex-wrap:wrap}
+.option-chip{display:inline-flex;align-items:center;border-radius:6px;padding:5px 8px;font-size:9px;font-weight:600}
+.green-option-chip{background:#eaf6ee;color:#357e55}
+.red-option-chip{background:#fff0ee;color:#b7554d}
+.level-save-button{justify-self:start}
+@media(max-width:760px){
+  .sidebar{width:min(290px,calc(100vw - 48px));padding:16px 15px 14px;transform:translateX(-105%);transition:transform .22s ease;z-index:12;overflow-y:auto;box-shadow:8px 0 30px #15251f1f}
+  .sidebar.sidebar-open{transform:translateX(0)}
+  .sidebar .brand{padding:0 9px;justify-content:flex-start;margin-bottom:20px}
+  .sidebar .brand>div:nth-child(2){display:block}
+  .sidebar .collapse{display:none}
+  .sidebar .workspace{justify-content:flex-start;padding:10px;margin-bottom:20px}
+  .sidebar .workspace-copy,.sidebar .workspace>svg,.sidebar .side-label,.sidebar .nav-item>span,.sidebar .nav-count,.sidebar .help-card,.sidebar .profile span,.sidebar .profile-more{display:block}
+  .sidebar .tools-label{display:block;margin-top:22px}
+  .sidebar nav{gap:3px}
+  .sidebar .nav-item{justify-content:flex-start;padding:10px}
+  .sidebar .nav-item>span{flex:1}
+  .sidebar .nav-count{margin-left:auto}
+  .sidebar .sidebar-spacer{flex:0 0 10px}
+  .sidebar .help-card{margin:12px 0}
+  .sidebar .profile{justify-content:flex-start;padding:12px 5px 0}
+  .sidebar .profile span{min-width:0;overflow:hidden}
+  .sidebar .profile strong,.sidebar .profile small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .main-area{margin-left:0}
+  .mobile-sidebar-toggle{display:grid;flex:none}
+  .mobile-sidebar-scrim{display:block;position:fixed;inset:0;background:#15251f66;border:0;padding:0;z-index:11}
+  .topbar{gap:6px}
+}
+.fixed-option.green{background:#eaf6ee;color:#357e55;border-radius:7px;padding:8px 10px}
+.fixed-option.red{background:#fff0ee;color:#b7554d;border-radius:7px;padding:8px 10px}

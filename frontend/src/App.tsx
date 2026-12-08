@@ -2,7 +2,7 @@
 import {
   Activity, ArrowDownToLine, ArrowRight, Bell, BookOpen, Check, ChevronDown,
   CircleHelp, Clock3, Copy, Eye, FileText, Flag, LayoutDashboard, Link2, LockKeyhole,
-  LoaderCircle, MoreHorizontal, Play, Radio, RotateCw, Search, Settings2, ShieldCheck, Sparkles, Users,
+  LoaderCircle, Menu, MoreHorizontal, Play, Radio, RotateCw, Search, Settings2, ShieldCheck, Sparkles, Users,
   X, Zap,
 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
@@ -38,6 +38,7 @@ export default function App() {
   const [participantStatusFilter, setParticipantStatusFilter] = useState('all')
   const [adminRefreshing, setAdminRefreshing] = useState(false)
   const [expandedResultId, setExpandedResultId] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return }
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true) })
@@ -241,21 +242,22 @@ export default function App() {
   ]
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {sidebarOpen && <button className="mobile-sidebar-scrim" aria-label="Close navigation menu" onClick={() => setSidebarOpen(false)} />}
+      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <div className="brand"><div className="brand-mark"><span>p</span></div><div><strong>peoplefirst</strong><small>EXPO CONTROL</small></div><button className="icon-btn collapse" aria-label="Collapse sidebar"><MoreHorizontal size={19} /></button></div>
         <div className="workspace"><div className="workspace-icon">{(dbEvent?.title || 'H').slice(0,1).toUpperCase()}</div><div className="workspace-copy"><strong>{dbEvent?.title || 'HR Fest 2026'}</strong><span>Event workspace</span></div><ChevronDown size={15} /></div>
         <div className="side-label">WORKSPACE</div>
-        <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => setNav(label)} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">{sidebarParticipantCount}</i>}</button>)}</nav>
+        <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => { setNav(label); setSidebarOpen(false) }} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">{sidebarParticipantCount}</i>}</button>)}</nav>
         <div className="side-label tools-label">EVENT TOOLS</div>
-        <button className="nav-item" onClick={() => setNav('Question library')}><BookOpen size={17} strokeWidth={1.8} /><span>Question library</span></button>
-        <button className="nav-item" onClick={() => setNav('Event settings')}><Settings2 size={17} strokeWidth={1.8} /><span>Event settings</span></button>
+        <button className="nav-item" onClick={() => { setNav('Question library'); setSidebarOpen(false) }}><BookOpen size={17} strokeWidth={1.8} /><span>Question library</span></button>
+        <button className="nav-item" onClick={() => { setNav('Event settings'); setSidebarOpen(false) }}><Settings2 size={17} strokeWidth={1.8} /><span>Event settings</span></button>
         <div className="sidebar-spacer" />
         <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><strong>Need a hand?</strong><p>We’re here to help your event run smoothly.</p><button onClick={() => notify('Support details will be added')}>Visit help center <ArrowRight size={14} /></button></div>
-        <button className="profile"><div className="avatar admin">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div><span><strong>{session?.user.user_metadata?.full_name || session?.user.email || 'Event administrator'}</strong><small>Event administrator</small></span><MoreHorizontal size={18} className="profile-more" /></button>
+        <button className="profile" title={session?.user.email || 'Event administrator'}><div className="avatar admin">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div><span><strong>{session?.user.user_metadata?.full_name || 'Event administrator'}</strong><small>{session?.user.email || 'Event administrator'}</small></span><MoreHorizontal size={18} className="profile-more" /></button>
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumbs"><span>{dbEvent?.title || 'HR Fest 2026'}</span><span className="slash">/</span><strong>{nav}</strong></div><div className="top-actions"><div className="event-status"><i /> {dbEvent?.status === 'published' ? 'Event published' : dbEvent?.status || 'Event workspace'}</div><button className="icon-btn notification" aria-label="Notifications" onClick={() => notify('You’re all caught up')}><Bell size={18} /><b /></button><div className="avatar admin small">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div>{session && <button className="signout-button" onClick={signOut}>Sign out</button>}</div></header>
+        <header className="topbar"><button className="icon-btn mobile-sidebar-toggle" aria-label="Open navigation menu" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Menu size={19}/></button><div className="breadcrumbs"><span>{dbEvent?.title || 'HR Fest 2026'}</span><span className="slash">/</span><strong>{nav}</strong></div><div className="top-actions"><div className="event-status"><i /> {dbEvent?.status === 'published' ? 'Event published' : dbEvent?.status || 'Event workspace'}</div><button className="icon-btn notification" aria-label="Notifications" onClick={() => notify('You’re all caught up')}><Bell size={18} /><b /></button><div className="avatar admin small">{(session?.user.user_metadata?.full_name || session?.user.email || 'AD').toString().slice(0,2).toUpperCase()}</div>{session && <button className="signout-button" onClick={signOut}>Sign out</button>}</div></header>
         <div className="content" style={{ display: nav === 'Overview' ? '' : 'none' }}>
           <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14} /> {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>Welcome, {(session?.user.user_metadata?.full_name || session?.user.email?.split('@')[0] || 'organizer').toString().split(/[ ._-]/)[0]} <span className="wave">✳</span></h1><p className="welcome-sub">{dbEvent ? `${dbEvent.title} · ${dbEvent.join_code ? `Join code ${dbEvent.join_code}` : 'Event overview'}` : 'Your event overview and live participant activity.'}</p></div><div className="welcome-actions"><button className="btn secondary" disabled={dbLoading || resultRows.length === 0} onClick={exportResults}><ArrowDownToLine size={16} /> Export results</button><button className="btn primary" onClick={copyLink}><Link2 size={16} /> Share event link</button>{session && <button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} Refresh</button>}</div></section>
 
