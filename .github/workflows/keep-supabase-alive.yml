@@ -1,0 +1,48 @@
+name: Keep Supabase Free Project Active
+
+on:
+  schedule:
+    # Run every 3 days at 09:00 UTC so Supabase Free does not pause after 7 days of inactivity
+    - cron: '0 9 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase API and database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "SUPABASE_URL or SUPABASE_ANON_KEY secret is not configured yet. Skipping."
+            exit 0
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+
+          # 1. Hit PostgREST schema endpoint (expects 200)
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$BASE_URL/rest/v1/")
+          echo "REST endpoint status: $STATUS"
+          if [ "$STATUS" -ge 500 ] || [ "$STATUS" -eq 000 ]; then
+            echo "Supabase REST endpoint failed with $STATUS"
+            exit 1
+          fi
+
+          # 2. Trigger a lightweight read query in Postgres via RPC (200 or 400 means DB is awake)
+          RPC_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -X POST \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"p_session_token":"keepalive-check"}' \
+            "$BASE_URL/rest/v1/rpc/get_participant_state")
+          echo "RPC DB check status: $RPC_STATUS"
+          if [ "$RPC_STATUS" -ge 500 ] || [ "$RPC_STATUS" -eq 000 ]; then
+            echo "Supabase RPC check failed with $RPC_STATUS"
+            exit 1
+          fi
