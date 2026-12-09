@@ -9,6 +9,7 @@ import Level2ParticipantView, {
   type Level2Response,
 } from './Level2ParticipantView'
 import FinalResultsView, { type FinalLevelSummary } from './FinalResultsView'
+import TieBreakerParticipantView, { type TieBreakerParticipantState } from './TieBreakerParticipantView'
 
 type QuizQuestion = Level2Question & { is_tricky: boolean; time_limit_seconds: number }
 type ParticipantState = {
@@ -40,6 +41,7 @@ type ParticipantState = {
   responses: Level2Response[]
   written_responses: { response_key: string; response: unknown; score: number | null; submitted_at: string }[]
   final_levels?: FinalLevelSummary[]
+  tie_breaker?: TieBreakerParticipantState | null
 }
 type Joined = { participant_id: string; session_token: string; event_title: string }
 const answerKey = (code: string) => `hr-quiz-session:${code.trim().toUpperCase()}`
@@ -175,6 +177,29 @@ export default function StudentPortal() {
       setState(data as unknown as ParticipantState)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not continue the programme.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitTieBreaker(answers: Record<string, string>, allowPartial = false) {
+    if (!supabase || !token) return
+    setBusy(true)
+    setError('')
+    const payload = Object.entries(answers)
+      .filter(([, response]) => Boolean(response))
+      .map(([question_id, response]) => ({ question_id, response }))
+    try {
+      const { data, error: submitError } = await supabase.rpc('submit_tie_breaker', {
+        p_session_token: token,
+        p_answers: payload as never,
+        p_allow_partial: allowPartial,
+      })
+      if (submitError) throw submitError
+      localStorage.removeItem(`hr-quiz-tb:${token}`)
+      setState(data as unknown as ParticipantState)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not submit tie-breaker answers.')
     } finally {
       setBusy(false)
     }
@@ -488,12 +513,33 @@ export default function StudentPortal() {
             </button>
           </section>
         ) : programStatus === 'completed' ? (
-          <FinalResultsView
-            participantName={state.participant.name}
-            finalLevels={state.final_levels ?? []}
-            evidenceOpens={state.evidence_opens ?? []}
-            responses={state.responses}
-          />
+          state.tie_breaker?.status === 'live' && !state.tie_breaker.submitted_at ? (
+            <TieBreakerParticipantView
+              token={token}
+              tieBreaker={state.tie_breaker}
+              busy={busy}
+              error={error}
+              onSubmit={submitTieBreaker}
+            />
+          ) : (
+            <div className="final-results-stack">
+              {state.tie_breaker?.submitted_at && (
+                <TieBreakerParticipantView
+                  token={token}
+                  tieBreaker={state.tie_breaker}
+                  busy={busy}
+                  error={error}
+                  onSubmit={submitTieBreaker}
+                />
+              )}
+              <FinalResultsView
+                participantName={state.participant.name}
+                finalLevels={state.final_levels ?? []}
+                evidenceOpens={state.evidence_opens ?? []}
+                responses={state.responses}
+              />
+            </div>
+          )
         ) : isLevel2Active ? (
           <Level2ParticipantView
             token={token}

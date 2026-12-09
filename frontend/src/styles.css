@@ -195,3 +195,40 @@
 
 .confirm-modal-warning{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:9px;background:#fff6e8;border:1px solid #f4d8a8;color:#8c5313;font-size:11px;line-height:1.5;margin-bottom:14px}
 .confirm-modal-warning svg{flex:none;margin-top:2px;color:#c77c1e}
+
+/* Results & Rankings Points, Time & Tie-Breaker */
+.rank-cell{display:inline-flex;align-items:center;gap:5px}
+.tie-tag{font-size:8px;font-weight:700;padding:2px 6px;border-radius:10px;background:#fff4e2;color:#a56b21;border:1px solid #f0d7ac}
+.score-stack{display:grid;gap:1px}
+.score-sub{font-size:8px;color:#86948d;font-weight:500}
+.points-cell{font-size:11px;color:#233830;white-space:nowrap}
+.points-cell small{font-size:9px;font-weight:500;color:#84918b}
+.time-cell{font-size:10px;color:#52635c;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Tie-Breaker Module & Participant View */
+.nav-count.tb-live-pill{background:#eaf6ef;color:#17795f;border-color:#bde1cc}
+.tb-alert-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:10px;background:#fff7ea;border:1px solid #f2d9ac;color:#7a4b14;font-size:11px;margin-bottom:14px}
+.tb-alert-banner>div{display:flex;align-items:center;gap:9px;flex:1;min-width:220px}
+.tb-alert-banner svg{flex:none;color:#c97c1e}
+.tb-control-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tb-participant-picker{display:grid;gap:8px;padding:12px;border-radius:9px;background:#f8faf9;border:1px solid #e4ece7}
+.tb-picker-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tb-picker-head .field-label{display:inline-flex;align-items:center;gap:6px}
+.tb-participant-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tb-participant-chip{display:inline-flex!important;align-items:center;gap:7px;padding:7px 10px;border-radius:8px;border:1px solid #dce6e0;background:#fff;cursor:pointer;font-size:10px!important;font-weight:600!important}
+.tb-participant-chip.checked{border-color:#17795f;background:#edf7f1;color:#176c54}
+.tb-participant-chip input{width:auto!important;margin:0;accent-color:#17795f}
+.tb-timer-bar{border-color:#c9e2d2;background:#f2faf5;color:#1b634b;font-weight:600}
+.tb-timer-bar.timer-low{border-color:#f0c7c2;background:#fff2f0;color:#ad3e37}
+.tb-result-card{border-color:#cce3d5}
+
+/* Individual Option Inputs with + Button */
+.options-editor-field{display:grid;gap:8px}
+.options-editor-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.add-option-btn{color:#17795f;border-color:#cfe2d8;font-weight:700}
+.add-option-btn:hover:not(:disabled){background:#f1f8f4;border-color:#84bfa3}
+.add-option-btn:disabled{opacity:.45;cursor:not-allowed}
+.options-editor-list{display:grid;gap:7px}
+.option-input-row{display:flex;align-items:center;gap:7px}
+.option-letter-badge{width:28px;height:28px;flex:none;border-radius:7px;background:#eef5f1;color:#2e6f54;display:grid;place-items:center;font-size:10px;font-weight:700}
+.option-input-row input{flex:1;min-width:0}

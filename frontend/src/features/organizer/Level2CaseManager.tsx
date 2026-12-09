@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Coins, FilePlus2, FolderSearch, LoaderCircle, Pencil, Plus, Save, Trash2, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import ConfirmModal from '../../components/ConfirmModal'
+import OptionsListEditor, { syncAnswerWithOptions } from '../../components/OptionsListEditor'
 import {
   maxEvidencePointsWithinBudget,
   type EvidenceItemRow,
@@ -41,7 +42,7 @@ export default function Level2CaseManager({ level, evidenceItems, questions, sub
   // Ruling question form state (used for both add and edit)
   const [editingQuestionId, setEditingQuestionId] = useState('')
   const [rulingPrompt, setRulingPrompt] = useState('')
-  const [rulingOptions, setRulingOptions] = useState('')
+  const [rulingOptions, setRulingOptions] = useState<string[]>(['', ''])
   const [rulingAnswer, setRulingAnswer] = useState('')
   const [rulingPoints, setRulingPoints] = useState('25')
   const [rulingExplanation, setRulingExplanation] = useState('')
@@ -110,7 +111,7 @@ export default function Level2CaseManager({ level, evidenceItems, questions, sub
   const caseDirty = casePrompt !== (level.case_prompt || '') || Number(apBudget) !== (level.action_points_budget || 8)
 
   const parsedOptions = useMemo(
-    () => rulingOptions.split('\n').map((item) => item.trim()).filter(Boolean),
+    () => rulingOptions.map((item) => item.trim()).filter(Boolean),
     [rulingOptions],
   )
 
@@ -254,7 +255,7 @@ export default function Level2CaseManager({ level, evidenceItems, questions, sub
   function resetRulingForm() {
     setEditingQuestionId('')
     setRulingPrompt('')
-    setRulingOptions('')
+    setRulingOptions(['', ''])
     setRulingAnswer('')
     setRulingPoints('25')
     setRulingExplanation('')
@@ -269,17 +270,16 @@ export default function Level2CaseManager({ level, evidenceItems, questions, sub
     const currentAnswer = question.correct_answer == null ? '' : String(question.correct_answer)
     setEditingQuestionId(question.id)
     setRulingPrompt(question.prompt)
-    setRulingOptions(labels.join('\n'))
+    setRulingOptions(labels.length >= 2 ? labels : ['', ''])
     setRulingAnswer(labels.includes(currentAnswer) ? currentAnswer : labels[0] || '')
     setRulingPoints(String(question.points ?? 25))
     setRulingExplanation(question.explanation || '')
     setRulingError('')
   }
 
-  function changeRulingOptions(value: string) {
-    setRulingOptions(value)
-    const next = value.split('\n').map((item) => item.trim()).filter(Boolean)
-    if (!next.includes(rulingAnswer)) setRulingAnswer(next[0] || '')
+  function changeRulingOptions(nextOptions: string[]) {
+    syncAnswerWithOptions(rulingOptions, nextOptions, rulingAnswer, setRulingAnswer)
+    setRulingOptions(nextOptions)
   }
 
   async function saveRulingQuestion(event: React.FormEvent<HTMLFormElement>) {
@@ -631,17 +631,17 @@ export default function Level2CaseManager({ level, evidenceItems, questions, sub
                 placeholder="e.g. Who is responsible for the main issue, or what HR action do you recommend?"
               />
             </label>
-            <label className="full-field">
-              Options
-              <span className="field-hint">Enter one answer per line (2–6 choices). All ruling questions appear together on the participant ruling screen.</span>
-              <textarea
-                required
-                rows={4}
-                value={rulingOptions}
-                onChange={(event) => changeRulingOptions(event.target.value)}
-                placeholder={'Issue a formal warning to Alex\nInvestigate the manager for retaliation\nClose the case without action\nEscalate to external audit'}
-              />
-            </label>
+            <OptionsListEditor
+              options={rulingOptions}
+              onChange={changeRulingOptions}
+              hint="Add 2–6 choices. All ruling questions appear together on the participant ruling screen."
+              placeholders={[
+                'Issue a formal warning to Alex',
+                'Investigate the manager for retaliation',
+                'Close the case without action',
+                'Escalate to external audit',
+              ]}
+            />
             <label>
               Correct answer
               <select required value={rulingAnswer} onChange={(event) => setRulingAnswer(event.target.value)}>

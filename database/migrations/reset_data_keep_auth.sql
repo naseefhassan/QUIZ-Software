@@ -3,6 +3,8 @@
 -- quiz data while keeping admin login accounts (auth.users) and schema intact.
 
 truncate table
+  public.tie_breaker_submissions,
+  public.tie_breaker_questions,
   public.participant_evidence_opens,
   public.written_responses,
   public.answer_submissions,

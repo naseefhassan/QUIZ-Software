@@ -1,7 +1,7 @@
 ﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowDownToLine, ArrowRight, Bell, BookOpen, Check,
-  CircleHelp, Clock3, Eye, FileText, Flag, LayoutDashboard, Link2, LockKeyhole,
+  CircleHelp, Clock3, Eye, FileText, Flag, Flame, LayoutDashboard, Link2, LockKeyhole,
   LoaderCircle, LogOut, Menu, MoreHorizontal, Radio, RotateCw, Search, Settings2, ShieldCheck, Sparkles, Users,
   X, Zap,
 } from 'lucide-react'
@@ -9,8 +9,9 @@ import type { Session } from '@supabase/supabase-js'
 import DatabaseQuestionManager from './features/organizer/DatabaseQuestionManager'
 const StudentPortal = lazy(() => import('./features/participant/StudentPortal'))
 import DatabaseEventSettings from './features/organizer/DatabaseEventSettings'
+import TieBreakerManager from './features/organizer/TieBreakerManager'
 import AdminLogin from './features/organizer/AdminLogin'
-import { loadAdminEvent, maxEvidencePointsWithinBudget, type EventRow, type EvidenceItemRow, type LevelRow, type ParticipantEvidenceOpenRow, type ParticipantRow, type QuestionRow, type SubmissionRow } from './services/adminData'
+import { loadAdminEvent, maxEvidencePointsWithinBudget, type EventRow, type EvidenceItemRow, type LevelRow, type ParticipantEvidenceOpenRow, type ParticipantRow, type QuestionRow, type SubmissionRow, type TieBreakerQuestionRow, type TieBreakerSubmissionRow } from './services/adminData'
 import { supabase, supabaseConfigured } from './services/supabase'
 
 type Round = { id: number; title: string; subtitle: string; kind: string; duration: string; progress: string; state: 'Live' | 'Ready' | 'Locked' | 'Completed' }
@@ -35,6 +36,8 @@ export default function App() {
   const [dbParticipants, setDbParticipants] = useState<ParticipantRow[]>([])
   const [dbSubmissions, setDbSubmissions] = useState<SubmissionRow[]>([])
   const [dbEvidenceOpens, setDbEvidenceOpens] = useState<ParticipantEvidenceOpenRow[]>([])
+  const [dbTieQuestions, setDbTieQuestions] = useState<TieBreakerQuestionRow[]>([])
+  const [dbTieSubmissions, setDbTieSubmissions] = useState<TieBreakerSubmissionRow[]>([])
   const [dbLoading, setDbLoading] = useState(false)
   const [dbError, setDbError] = useState('')
   const [participantStatusFilter, setParticipantStatusFilter] = useState('all')
@@ -68,13 +71,13 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !session?.user.id) { setEventId(''); setDbEvent(null); setDbLevels([]); setDbQuestions([]); setDbEvidenceItems([]); setDbParticipants([]); setDbSubmissions([]); setDbEvidenceOpens([]); return }
+    if (!supabase || !session?.user.id) { setEventId(''); setDbEvent(null); setDbLevels([]); setDbQuestions([]); setDbEvidenceItems([]); setDbParticipants([]); setDbSubmissions([]); setDbEvidenceOpens([]); setDbTieQuestions([]); setDbTieSubmissions([]); return }
     let active = true
     setDbLoading(true); setDbError('')
     loadAdminEvent(session.user.id).then((data) => {
       if (!active) return
       setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions); setDbEvidenceItems(data.evidenceItems)
-      setDbParticipants(data.participants); setDbSubmissions(data.submissions); setDbEvidenceOpens(data.evidenceOpens)
+      setDbParticipants(data.participants); setDbSubmissions(data.submissions); setDbEvidenceOpens(data.evidenceOpens); setDbTieQuestions(data.tieBreakerQuestions); setDbTieSubmissions(data.tieBreakerSubmissions)
       setRounds((current) => current.map((round) => {
         const level = data.levels.find((item) => item.level_number === round.id)
         const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
@@ -101,7 +104,7 @@ export default function App() {
     setAdminRefreshing(true)
     try {
       const data = await loadAdminEvent(session.user.id)
-      setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions); setDbEvidenceItems(data.evidenceItems); setDbParticipants(data.participants); setDbSubmissions(data.submissions); setDbEvidenceOpens(data.evidenceOpens)
+      setEventId(data.eventId); setDbEvent(data.event as EventRow); setDbLevels(data.levels); setDbQuestions(data.questions); setDbEvidenceItems(data.evidenceItems); setDbParticipants(data.participants); setDbSubmissions(data.submissions); setDbEvidenceOpens(data.evidenceOpens); setDbTieQuestions(data.tieBreakerQuestions); setDbTieSubmissions(data.tieBreakerSubmissions)
       setRounds((current) => current.map((round) => {
         const level = data.levels.find((item) => item.level_number === round.id)
         const currentQuestion = data.questions.find((item) => item.id === level?.current_question_id)
@@ -138,26 +141,112 @@ export default function App() {
       const opens = dbEvidenceOpens.filter((open) => open.participant_id === participant.id)
       const answerByQuestion = new Map(answers.map((answer) => [answer.question_id, answer]))
       const evidenceEarned = opens.reduce((sum, open) => sum + Number(open.score || 0), 0)
-      const earned = publishedQuestions.reduce((sum, question) => sum + Number(answerByQuestion.get(question.id)?.score || 0), 0) + evidenceEarned
-      const total = totalPossible > 0 && (answers.length || opens.length) ? Math.max(0, Math.min(100, Math.round(earned / totalPossible * 100))) : null
-      const levelScores = dbLevels.slice().sort((a, b) => a.level_number - b.level_number).map((level) => {
+      const rawEarned = publishedQuestions.reduce((sum, question) => sum + Number(answerByQuestion.get(question.id)?.score || 0), 0) + evidenceEarned
+      const earnedPoints = Number(rawEarned.toFixed(2))
+      const hasAnyActivity = answers.length > 0 || opens.length > 0
+      const total = totalPossible > 0 && hasAnyActivity ? Math.max(0, Math.min(100, Math.round(earnedPoints / totalPossible * 100))) : null
+      const levelDetails = dbLevels.slice().sort((a, b) => a.level_number - b.level_number).map((level) => {
         const levelQuestions = publishedQuestions.filter((question) => question.level_id === level.id)
         const extraPossible = level.level_number === 2 ? level2EvidencePossible : 0
         const extraEarned = level.level_number === 2 ? evidenceEarned : 0
         const possible = levelQuestions.reduce((sum, question) => sum + Number(question.points || 0), 0) + extraPossible
         const answered = levelQuestions.map((question) => answerByQuestion.get(question.id)).filter(Boolean)
         const hasActivity = answered.length > 0 || (level.level_number === 2 && opens.length > 0)
-        const points = answered.reduce((sum, answer) => sum + Number(answer?.score || 0), 0) + extraEarned
-        return possible && hasActivity ? Math.max(0, Math.min(100, Math.round(points / possible * 100))) : null
+        const points = Number((answered.reduce((sum, answer) => sum + Number(answer?.score || 0), 0) + extraEarned).toFixed(2))
+        const percent = possible && hasActivity ? Math.max(0, Math.min(100, Math.round(points / possible * 100))) : null
+        return { percent, earned: hasActivity ? points : null, possible }
       })
-      return { ...participant, answers, opens, total, levelScores, completed: participant.program_status === 'completed' }
+      const activityTimes = [
+        ...answers.map((answer) => new Date(answer.submitted_at).getTime()),
+        ...opens.map((open) => new Date(open.opened_at).getTime()),
+      ].filter((value) => Number.isFinite(value))
+      const lastActivityMs = activityTimes.length
+        ? Math.max(...activityTimes)
+        : participant.program_status === 'completed'
+          ? new Date(participant.last_seen_at).getTime()
+          : null
+      const startedMs = participant.started_at ? new Date(participant.started_at).getTime() : null
+      const durationSeconds = startedMs !== null && lastActivityMs !== null && Number.isFinite(startedMs) && Number.isFinite(lastActivityMs)
+        ? Math.max(0, Math.round((lastActivityMs - startedMs) / 1000))
+        : null
+      const tbSubs = dbTieSubmissions.filter((item) => item.participant_id === participant.id)
+      const tbSubmitted = Boolean(participant.tie_breaker_submitted_at)
+      const tbEarned = tbSubmitted ? tbSubs.reduce((sum, item) => sum + Number(item.score || 0), 0) : null
+      const tbMs = tbSubmitted && participant.tie_breaker_started_at && participant.tie_breaker_submitted_at
+        ? Math.max(0, new Date(participant.tie_breaker_submitted_at).getTime() - new Date(participant.tie_breaker_started_at).getTime())
+        : null
+      return {
+        ...participant,
+        answers,
+        opens,
+        hasAnyActivity,
+        earnedPoints,
+        possiblePoints: Number(totalPossible.toFixed(2)),
+        total,
+        levelScores: levelDetails.map((item) => item.percent),
+        levelDetails,
+        durationSeconds,
+        tbSubmitted,
+        tbEarned,
+        tbMs,
+        completed: participant.program_status === 'completed',
+      }
     })
-    return rows.sort((a, b) => {
+    const sorted = rows.sort((a, b) => {
       if (a.completed !== b.completed) return a.completed ? -1 : 1
-      if (a.completed && b.completed) return (b.total ?? 0) - (a.total ?? 0) || a.display_name.localeCompare(b.display_name)
+      if (a.completed && b.completed) {
+        return (
+          b.earnedPoints - a.earnedPoints ||
+          (b.levelDetails[2]?.earned ?? -Infinity) - (a.levelDetails[2]?.earned ?? -Infinity) ||
+          (b.levelDetails[1]?.earned ?? -Infinity) - (a.levelDetails[1]?.earned ?? -Infinity) ||
+          (a.durationSeconds ?? Number.MAX_SAFE_INTEGER) - (b.durationSeconds ?? Number.MAX_SAFE_INTEGER) ||
+          (b.tbEarned ?? -1) - (a.tbEarned ?? -1) ||
+          (a.tbMs ?? Number.MAX_SAFE_INTEGER) - (b.tbMs ?? Number.MAX_SAFE_INTEGER) ||
+          a.display_name.localeCompare(b.display_name)
+        )
+      }
       return (b.current_level - a.current_level) || b.last_seen_at.localeCompare(a.last_seen_at)
-    }).map((row, index, sorted) => ({ ...row, rank: row.completed ? sorted.slice(0, index).filter((item) => item.completed).length + 1 : null }))
-  }, [dbParticipants, dbSubmissions, dbEvidenceOpens, dbQuestions, dbLevels, level2EvidencePossible])
+    })
+    const isBaseTied = (a: (typeof sorted)[number], b: (typeof sorted)[number]) =>
+      a.completed &&
+      b.completed &&
+      a.earnedPoints === b.earnedPoints &&
+      (a.levelDetails[2]?.earned ?? null) === (b.levelDetails[2]?.earned ?? null) &&
+      (a.levelDetails[1]?.earned ?? null) === (b.levelDetails[1]?.earned ?? null) &&
+      a.durationSeconds === b.durationSeconds
+    const isSameRank = (a: (typeof sorted)[number], b: (typeof sorted)[number]) =>
+      isBaseTied(a, b) &&
+      a.tbEarned === b.tbEarned &&
+      a.tbMs === b.tbMs
+
+    return sorted.map((row, index) => {
+      if (!row.completed) return { ...row, rank: null as number | null, isTied: false, isBaseTied: false }
+      let firstSameIndex = index
+      while (firstSameIndex > 0 && isSameRank(sorted[firstSameIndex - 1], row)) {
+        firstSameIndex -= 1
+      }
+      const rank = firstSameIndex + 1
+      const tiedWithPrev = index > 0 && isSameRank(sorted[index - 1], row)
+      const tiedWithNext = index < sorted.length - 1 && isSameRank(sorted[index + 1], row)
+      const baseWithPrev = index > 0 && isBaseTied(sorted[index - 1], row)
+      const baseWithNext = index < sorted.length - 1 && isBaseTied(sorted[index + 1], row)
+      return { ...row, rank, isTied: tiedWithPrev || tiedWithNext, isBaseTied: baseWithPrev || baseWithNext }
+    })
+  }, [dbParticipants, dbSubmissions, dbEvidenceOpens, dbTieSubmissions, dbQuestions, dbLevels, level2EvidencePossible])
+  const tiedParticipantIds = useMemo(
+    () => new Set(resultRows.filter((row) => row.isTied).map((row) => row.id)),
+    [resultRows],
+  )
+  function formatDuration(seconds: number | null) {
+    if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return '—'
+    const total = Math.round(seconds)
+    const hrs = Math.floor(total / 3600)
+    const mins = Math.floor((total % 3600) / 60)
+    const secs = total % 60
+    if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`
+    if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`
+    return `${secs}s`
+  }
   function displayAnswer(value: unknown) {
     if (value == null) return 'No answer submitted'
     return typeof value === 'string' ? value : JSON.stringify(value)
@@ -235,9 +324,10 @@ export default function App() {
     : dbError ? <section className="panel page-panel"><div className="form-error" role="alert">Could not load results: {dbError}</div></section>
     : <>
       <section className="stats-grid result-stats"><article className="stat-card"><div className="stat-top">Completed participants</div><div className="stat-value">{completedResults.length} <small>/ {dbParticipants.length}</small></div><div className="stat-foot">Finished all three levels</div></article><article className="stat-card"><div className="stat-top">Average final score</div><div className="stat-value">{completedAverage === null ? '—' : <>{completedAverage}<small>%</small></>}</div><div className="stat-foot">Completed participants only</div></article><article className="stat-card"><div className="stat-top">Still in progress</div><div className="stat-value">{dbParticipants.filter((participant) => participant.program_status !== 'completed' && participant.program_status !== 'not_started').length}</div><div className="stat-foot">Started the programme</div></article><article className="stat-card"><div className="stat-top">Highest final score</div><div className="stat-value">{highestScore === null ? '—' : <>{highestScore}<small>%</small></>}</div><div className="stat-foot">Among completed participants</div></article></section>
-      <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">LIVE LEADERBOARD</div><h2>Results & rankings</h2></div><button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} {adminRefreshing ? 'Refreshing…' : 'Refresh results'}</button></div><p className="results-explainer">Completed participants are ranked by total points. Participants still playing are listed below as provisional results.</p>
-        {resultRows.length===0 ? <div className="participants-empty"><Users size={22}/><strong>No participants to rank yet</strong><span>Results appear after students join and submit answers.</span></div> : <div className="table-wrap"><table className="wide-table"><thead><tr><th>RANK</th><th>PARTICIPANT / TEAM</th><th>LEVEL 1</th><th>LEVEL 2</th><th>LEVEL 3</th><th>TOTAL</th><th>STATUS</th><th>ANSWERS</th></tr></thead><tbody>{resultRows.map((row,index)=>{const initials=row.display_name.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase();const isExpanded=expandedResultId===row.id;return [<tr key={`result-${row.id}`}><td>{row.rank?<span className={`rank-badge rank-${row.rank}`}>{String(row.rank).padStart(2,'0')}</span>:<span className="rank-pending">—</span>}</td><td><div className="student-cell"><div className={`avatar ${['blue','green','violet','orange'][index%4]}`}>{initials}</div><span><strong>{row.display_name}</strong><small>{row.team_name||'Individual'}</small></span></div></td>{[0,1,2].map((levelIndex)=><td className="score-cell" key={levelIndex}>{row.levelScores[levelIndex]===null?'—':`${row.levelScores[levelIndex]}%`}</td>)}<td><strong className={`total-score ${row.completed?'':'provisional-score'}`}>{row.total===null?'—':`${row.total}%`}</strong></td><td><span className={`review-state ${row.completed?'reviewed':''}`}>{row.completed?'Final':'In progress'}</span></td><td><button className="answer-review-toggle" onClick={()=>setExpandedResultId(isExpanded?'':row.id)}><Eye size={14}/>{isExpanded?'Hide answers':'View answers'}</button></td></tr>,isExpanded?<tr key={`answers-${row.id}`} className="answer-review-row"><td colSpan={8}>{participantAnswerDetails(row)}</td></tr>:null]})}</tbody></table></div>}
-        <div className="page-footnote"><ShieldCheck size={14}/> Scores use the saved answer keys and published question points. Only completed participants receive a final rank.</div></section>
+      <section className="panel page-panel"><div className="panel-head"><div><div className="section-kicker">LIVE LEADERBOARD</div><h2>Results & rankings</h2></div><button className="filter-btn" disabled={adminRefreshing} onClick={() => void refreshAdminData()}>{adminRefreshing ? <LoaderCircle size={14} className="loading-spinner"/> : <RotateCw size={14}/>} {adminRefreshing ? 'Refreshing…' : 'Refresh results'}</button></div><p className="results-explainer">Completed participants are ranked by total points, then Level 3 & Level 2 scores, then fastest completion time. Exact ties share a rank. Participants still playing are listed below as provisional results.</p>
+        {tiedParticipantIds.size > 0 && <div className="tb-alert-banner"><div><Flame size={16}/><span><strong>{tiedParticipantIds.size} participants are currently tied.</strong> Publish the Tie-Breaker round so they can refresh and answer rapid questions to break the tie.</span></div><button type="button" className="btn primary" onClick={() => setNav('Tie breaker')}>Open Tie breaker <ArrowRight size={14}/></button></div>}
+        {resultRows.length===0 ? <div className="participants-empty"><Users size={22}/><strong>No participants to rank yet</strong><span>Results appear after students join and submit answers.</span></div> : <div className="table-wrap"><table className="wide-table"><thead><tr><th>RANK</th><th>PARTICIPANT / TEAM</th><th>LEVEL 1</th><th>LEVEL 2</th><th>LEVEL 3</th><th>POINTS</th><th>TOTAL</th><th>TIME</th><th>STATUS</th><th>ANSWERS</th></tr></thead><tbody>{resultRows.map((row,index)=>{const initials=row.display_name.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase();const isExpanded=expandedResultId===row.id;return [<tr key={`result-${row.id}`}><td>{row.rank?<div className="rank-cell"><span className={`rank-badge rank-${row.rank}`}>{String(row.rank).padStart(2,'0')}</span>{row.isTied&&<span className="tie-tag">Tie</span>}</div>:<span className="rank-pending">—</span>}</td><td><div className="student-cell"><div className={`avatar ${['blue','green','violet','orange'][index%4]}`}>{initials}</div><span><strong>{row.display_name}</strong><small>{row.team_name||'Individual'}</small></span></div></td>{[0,1,2].map((levelIndex)=>{const detail=row.levelDetails[levelIndex];return <td className="score-cell" key={levelIndex}>{detail?.percent===null||detail?.percent===undefined?'—':<div className="score-stack"><span>{detail.percent}%</span><small className="score-sub">{detail.earned}/{detail.possible} pts</small></div>}</td>})}<td>{row.hasAnyActivity?<strong className="points-cell">{row.earnedPoints} <small>/ {row.possiblePoints}</small></strong>:<span className="score-cell">—</span>}</td><td><strong className={`total-score ${row.completed?'':'provisional-score'}`}>{row.total===null?'—':`${row.total}%`}</strong></td><td className="time-cell">{row.completed?formatDuration(row.durationSeconds):row.durationSeconds!==null?`${formatDuration(row.durationSeconds)} (live)`:'—'}</td><td><span className={`review-state ${row.completed?'reviewed':''}`}>{row.completed?'Final':'In progress'}</span></td><td><button className="answer-review-toggle" onClick={()=>setExpandedResultId(isExpanded?'':row.id)}><Eye size={14}/>{isExpanded?'Hide answers':'View answers'}</button></td></tr>,isExpanded?<tr key={`answers-${row.id}`} className="answer-review-row"><td colSpan={10}>{participantAnswerDetails(row)}</td></tr>:null]})}</tbody></table></div>}
+        <div className="page-footnote"><ShieldCheck size={14}/> Scores use the saved answer keys and published question points. Ties break by Level 3, Level 2, and completion time.</div></section>
       </>
   const sidebarParticipantCount = !supabaseConfigured ? '0' : dbLoading ? '…' : String(dbParticipants.length)
   if (window.location.pathname.startsWith('/join')) return <Suspense fallback={<main className="login-screen"><div className="login-loading">Opening student check-in…</div></main>}><StudentPortal /></Suspense>
@@ -245,8 +335,8 @@ export default function App() {
   if (supabaseConfigured && !session) return <AdminLogin onSignIn={signIn} />
   function exportResults() {
     const escapeCsv = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
-    const headers = ['Rank', 'Participant', 'Team', 'Status', 'Level 1', 'Level 2', 'Level 3', 'Total score', 'Answers']
-    const rows = [headers.map(escapeCsv).join(','), ...resultRows.map((row) => [row.rank ?? '', row.display_name, row.team_name, row.completed ? 'Completed' : row.program_status.replaceAll('_', ' '), ...[0, 1, 2].map((index) => row.levelScores[index] === null || row.levelScores[index] === undefined ? '' : `${row.levelScores[index]}%`), row.total === null ? '' : `${row.total}%`, row.answers.length].map(escapeCsv).join(','))]
+    const headers = ['Rank', 'Tie', 'Participant', 'Team', 'Status', 'Level 1', 'Level 2', 'Level 3', 'Points', 'Max points', 'Total score', 'Completion time', 'Answers']
+    const rows = [headers.map(escapeCsv).join(','), ...resultRows.map((row) => [row.rank ?? '', row.isTied ? 'Yes' : '', row.display_name, row.team_name, row.completed ? 'Completed' : row.program_status.replaceAll('_', ' '), ...[0, 1, 2].map((index) => row.levelScores[index] === null || row.levelScores[index] === undefined ? '' : `${row.levelScores[index]}%`), row.hasAnyActivity ? row.earnedPoints : '', row.possiblePoints, row.total === null ? '' : `${row.total}%`, row.completed ? formatDuration(row.durationSeconds) : '', row.answers.length].map(escapeCsv).join(','))]
     const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
@@ -275,6 +365,7 @@ export default function App() {
         <nav>{navItems.map(({ label, icon: Icon }) => <button key={label} onClick={() => { setNav(label); setSidebarOpen(false) }} className={`nav-item ${nav === label ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === 'Participants' && <i className="nav-count">{sidebarParticipantCount}</i>}</button>)}</nav>
         <div className="side-label tools-label">EVENT TOOLS</div>
         <button className={`nav-item ${nav === 'Question library' ? 'active' : ''}`} onClick={() => { setNav('Question library'); setSidebarOpen(false) }}><BookOpen size={17} strokeWidth={1.8} /><span>Question library</span></button>
+        <button className={`nav-item ${nav === 'Tie breaker' ? 'active' : ''}`} onClick={() => { setNav('Tie breaker'); setSidebarOpen(false) }}><Flame size={17} strokeWidth={1.8} /><span>Tie breaker</span>{dbEvent?.tie_breaker_status === 'live' ? <i className="nav-count tb-live-pill">Live</i> : tiedParticipantIds.size > 0 ? <i className="nav-count">{tiedParticipantIds.size}</i> : null}</button>
         <button className={`nav-item ${nav === 'Event settings' ? 'active' : ''}`} onClick={() => { setNav('Event settings'); setSidebarOpen(false) }}><Settings2 size={17} strokeWidth={1.8} /><span>Event settings</span></button>
         <div className="sidebar-spacer" />
         <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><strong>Need a hand?</strong><p>We’re here to help your event run smoothly.</p><button onClick={() => notify('Support details will be added')}>Visit help center <ArrowRight size={14} /></button></div>
@@ -351,7 +442,7 @@ export default function App() {
         </div>
         {nav !== 'Overview' && <div className="content page-content">
           <section className="screen-heading">
-            <div><div className="eyebrow"><Sparkles size={14} /> HR FEST 2026 · ORGANIZER WORKSPACE</div><h1>{nav}</h1><p className="welcome-sub">{nav === 'Participants' ? 'Manage registrations and monitor each participant’s progress.' : nav === 'Results & rankings' ? 'Review scores and prepare the event leaderboard.' : nav === 'Question library' ? 'Review the content planned for each challenge level.' : 'Update the event details participants see when they join.'}</p></div>
+            <div><div className="eyebrow"><Sparkles size={14} /> HR FEST 2026 · ORGANIZER WORKSPACE</div><h1>{nav}</h1><p className="welcome-sub">{nav === 'Participants' ? 'Manage registrations and monitor each participant’s progress.' : nav === 'Results & rankings' ? 'Review scores and prepare the event leaderboard.' : nav === 'Question library' ? 'Review the content planned for each challenge level.' : nav === 'Tie breaker' ? 'Prepare rapid questions and publish a shared-timer tie-breaker when needed.' : 'Update the event details participants see when they join.'}</p></div>
             {nav === 'Participants' && <button className="btn primary" onClick={copyLink}><Link2 size={15} /> Share join link</button>}
             {nav === 'Results & rankings' && <button className="btn primary" disabled={dbLoading || resultRows.length===0} onClick={exportResults}><ArrowDownToLine size={15} /> Export CSV</button>}
             {nav === 'Question library' && !(supabaseConfigured && session) && <button className="btn primary" onClick={() => notify('Question editor becomes available after Supabase setup')}><FileText size={15} /> Add content</button>}
@@ -359,6 +450,7 @@ export default function App() {
           {nav === 'Participants' && participantsPage}
           {nav === 'Results & rankings' && resultsPage}
           {nav === 'Question library' && (supabaseConfigured && session ? (dbLoading ? <div className="panel page-panel">Loading saved question bank…</div> : eventId ? <DatabaseQuestionManager eventId={eventId} levels={dbLevels} questions={dbQuestions} evidenceItems={dbEvidenceItems} submissions={dbSubmissions} evidenceOpens={dbEvidenceOpens} refresh={refreshAdminData} notify={notify} /> : <div className="panel page-panel form-error">Database setup issue: {dbError || 'No event is available for this admin.'}</div>) : <section className="library-grid">{[{n:'LEVEL 01',title:'The HR instinct test',icon:<Zap size={18}/>,color:'level-1',count:'10 situations',detail:'Green / Red decisions, including 2 context-dependent cases.',status:'Ready to review'},{n:'LEVEL 02',title:'The missing employee file',icon:<Search size={18}/>,color:'level-2',count:'6 evidence items',detail:'Attendance, complaint, employee statement, evaluation, policy, and emails.',status:'Case content needed'},{n:'LEVEL 03',title:'The HR emergency room',icon:<Activity size={18}/>,color:'level-3',count:'15 minute scenario',detail:'Initial action, reasoning, extra steps, measures, and the five-minute update.',status:'Scenario ready'}].map((item)=><article className="panel library-card" key={item.n}><div className={`level-icon ${item.color}`}>{item.icon}</div><div className="round-number">{item.n}</div><h2>{item.title}</h2><p>{item.detail}</p><div className="library-card-foot"><span><FileText size={14}/>{item.count}</span><button className="text-button" onClick={() => notify(`${item.title}: connect Supabase to edit content`)}>Review content <ArrowRight size={14}/></button></div><div className="page-footnote"><Check size={13}/>{item.status}</div></article>)}</section>)}
+          {nav === 'Tie breaker' && (supabaseConfigured && session ? (dbLoading ? <div className="panel page-panel">Loading tie-breaker workspace…</div> : dbEvent ? <TieBreakerManager event={dbEvent} questions={dbTieQuestions} participants={dbParticipants} submissions={dbTieSubmissions} tiedParticipantIds={tiedParticipantIds} refresh={refreshAdminData} notify={notify} /> : <div className="panel page-panel form-error">{dbError || 'No event is available for this admin.'}</div>) : <section className="panel settings-panel"><div className="panel-head"><div><div className="section-kicker">SUDDEN-DEATH ROUND</div><h2>Tie breaker</h2></div><span className="state-badge ready"><i /> Demo</span></div><p className="welcome-sub">Connect Supabase to configure and publish tie-breaker questions.</p></section>)}
           {nav === 'Event settings' && (supabaseConfigured && session ? (dbLoading ? <div className="panel page-panel">Loading event settings…</div> : dbEvent ? <DatabaseEventSettings event={dbEvent} refresh={refreshAdminData} notify={notify} /> : <div className="panel page-panel form-error">{dbError || 'No event is available for this admin.'}</div>) : <section className="panel settings-panel"><div className="panel-head"><div><div className="section-kicker">EVENT CONFIGURATION</div><h2>Event details</h2></div><span className="state-badge ready"><i /> Demo</span></div><p className="welcome-sub">Connect Supabase to save event details and publish the join code.</p></section>)}
           <footer className="page-footer"><span><LockKeyhole size={13} /> Organizer view · Only event admins can see this</span><span>People First <i>·</i> HR Fest 2026</span></footer>
         </div>}      </main>

@@ -1,6 +1,17 @@
 ﻿import { supabase } from './supabase'
 
-export type EventRow = { id: string; title: string; join_code: string; status: string; participant_limit: number }
+export type EventRow = {
+  id: string
+  title: string
+  join_code: string
+  status: string
+  participant_limit: number
+  tie_breaker_status?: 'draft' | 'live' | 'closed'
+  tie_breaker_duration_seconds?: number
+  tie_breaker_started_at?: string | null
+  tie_breaker_target?: 'all_completed' | 'selected'
+  tie_breaker_participant_ids?: string[]
+}
 export type LevelRow = {
   id: string; event_id: string; level_number: number; title: string; instructions: string
   case_prompt: string; action_points_budget: number
@@ -20,8 +31,36 @@ export type EvidenceItemRow = {
 export type ParticipantEvidenceOpenRow = {
   participant_id: string; evidence_id: string; ap_spent: number; score: number; opened_at: string
 }
-export type ParticipantRow = { id: string; display_name: string; team_name: string; program_status: string; current_level: number; joined_at: string; last_seen_at: string }
+export type ParticipantRow = {
+  id: string
+  display_name: string
+  team_name: string
+  program_status: string
+  current_level: number
+  started_at: string | null
+  joined_at: string
+  last_seen_at: string
+  tie_breaker_started_at?: string | null
+  tie_breaker_submitted_at?: string | null
+}
 export type SubmissionRow = { participant_id: string; question_id: string | null; response: unknown; score: number | null; submitted_at: string }
+export type TieBreakerQuestionRow = {
+  id: string
+  event_id: string
+  position: number
+  prompt: string
+  options: unknown[]
+  correct_answer: unknown
+  points: number
+  is_published: boolean
+}
+export type TieBreakerSubmissionRow = {
+  participant_id: string
+  question_id: string
+  response: unknown
+  score: number
+  submitted_at: string
+}
 
 /** Compute the highest positive evidence score achievable within the Action Points budget. */
 export function maxEvidencePointsWithinBudget(items: { ap_cost: number; points: number }[], budget: number): number {
@@ -51,7 +90,11 @@ export async function loadAdminEvent(userId: string) {
       eventId = retry.data.event_id
     } else eventId = created.data
   }
-  const { data: event, error: eventError } = await supabase.from('events').select('id,title,join_code,status,participant_limit').eq('id', eventId).single()
+  const { data: event, error: eventError } = await supabase
+    .from('events')
+    .select('id,title,join_code,status,participant_limit,tie_breaker_status,tie_breaker_duration_seconds,tie_breaker_started_at,tie_breaker_target,tie_breaker_participant_ids')
+    .eq('id', eventId)
+    .single()
   if (eventError) throw eventError
   const { data: levels, error: levelError } = await supabase
     .from('levels')
@@ -61,7 +104,7 @@ export async function loadAdminEvent(userId: string) {
   if (levelError) throw levelError
   const levelList = (levels ?? []) as LevelRow[]
   const levelIds = levelList.map((level) => level.id)
-  const [questionRows, evidenceResult] = await Promise.all([
+  const [questionRows, evidenceResult, tieBreakerQuestionsResult] = await Promise.all([
     Promise.all(levelList.map(async (level) => {
       const result = await supabase!.from('questions').select('*').eq('level_id', level.id).order('position')
       if (result.error) throw result.error
@@ -70,19 +113,27 @@ export async function loadAdminEvent(userId: string) {
     levelIds.length
       ? supabase.from('evidence_items').select('id,level_id,position,title,body,icon,ap_cost,points,is_biased,bias_note,is_secret,revealed_at').in('level_id', levelIds).order('position')
       : Promise.resolve({ data: [], error: null }),
+    supabase.from('tie_breaker_questions').select('id,event_id,position,prompt,options,correct_answer,points,is_published').eq('event_id', eventId).order('position'),
   ])
   if (evidenceResult.error) throw evidenceResult.error
-  const { data: participants, error: participantError } = await supabase.from('participants').select('id,display_name,team_name,program_status,current_level,joined_at,last_seen_at').eq('event_id', eventId).order('joined_at', { ascending: false })
+  if (tieBreakerQuestionsResult.error) throw tieBreakerQuestionsResult.error
+  const { data: participants, error: participantError } = await supabase
+    .from('participants')
+    .select('id,display_name,team_name,program_status,current_level,started_at,joined_at,last_seen_at,tie_breaker_started_at,tie_breaker_submitted_at')
+    .eq('event_id', eventId)
+    .order('joined_at', { ascending: false })
   if (participantError) throw participantError
   const participantIds = (participants ?? []).map((participant) => participant.id)
-  const [submissionResult, evidenceOpenResult] = participantIds.length
+  const [submissionResult, evidenceOpenResult, tieBreakerSubmissionsResult] = participantIds.length
     ? await Promise.all([
         supabase.from('answer_submissions').select('participant_id,question_id,response,score,submitted_at').in('participant_id', participantIds),
         supabase.from('participant_evidence_opens').select('participant_id,evidence_id,ap_spent,score,opened_at').in('participant_id', participantIds),
+        supabase.from('tie_breaker_submissions').select('participant_id,question_id,response,score,submitted_at').in('participant_id', participantIds),
       ])
-    : [{ data: [], error: null }, { data: [], error: null }]
+    : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }]
   if (submissionResult.error) throw submissionResult.error
   if (evidenceOpenResult.error) throw evidenceOpenResult.error
+  if (tieBreakerSubmissionsResult.error) throw tieBreakerSubmissionsResult.error
   return {
     eventId,
     event,
@@ -92,5 +143,7 @@ export async function loadAdminEvent(userId: string) {
     participants: (participants ?? []) as ParticipantRow[],
     submissions: (submissionResult.data ?? []) as SubmissionRow[],
     evidenceOpens: (evidenceOpenResult.data ?? []) as ParticipantEvidenceOpenRow[],
+    tieBreakerQuestions: (tieBreakerQuestionsResult.data ?? []) as TieBreakerQuestionRow[],
+    tieBreakerSubmissions: (tieBreakerSubmissionsResult.data ?? []) as TieBreakerSubmissionRow[],
   }
 }

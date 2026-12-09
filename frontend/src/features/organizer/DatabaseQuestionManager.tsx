@@ -3,6 +3,7 @@ import { Check, Clock3, FolderSearch, LoaderCircle, Pencil, Plus, Save, Trash2, 
 import { supabase } from '../../services/supabase'
 import type { EvidenceItemRow, LevelRow, ParticipantEvidenceOpenRow, QuestionRow, SubmissionRow } from '../../services/adminData'
 import ConfirmModal from '../../components/ConfirmModal'
+import OptionsListEditor, { syncAnswerWithOptions } from '../../components/OptionsListEditor'
 import Level2CaseManager from './Level2CaseManager'
 
 type Props = {
@@ -21,7 +22,7 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
   const [levelId, setLevelId] = useState('')
   const [kind, setKind] = useState('green_red')
   const [prompt, setPrompt] = useState('')
-  const [optionText, setOptionText] = useState('')
+  const [optionList, setOptionList] = useState<string[]>(['', ''])
   const [answer, setAnswer] = useState('Green')
   const [explanation, setExplanation] = useState('')
   const [questionTime, setQuestionTime] = useState('15')
@@ -73,12 +74,12 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
     setRedDescription('Professionally unacceptable')
     if (targetTab === 1) {
       setKind('green_red')
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('Green')
       setQuestionTime('15')
     } else if (targetTab === 3) {
       setKind('multiple_choice')
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('')
       setQuestionTime('120')
     }
@@ -97,14 +98,14 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
     if (question.kind === 'green_red') {
       setGreenDescription(optionDescription(question, 'Green'))
       setRedDescription(optionDescription(question, 'Red'))
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer(String(question.correct_answer || '').toLowerCase().startsWith('red') ? 'Red' : 'Green')
     } else {
       const labels = (Array.isArray(question.options) ? question.options : [])
         .map((item) => (typeof item === 'string' ? item : (item as { label?: string })?.label || ''))
         .map((item) => item.trim())
         .filter(Boolean)
-      setOptionText(labels.join('\n'))
+      setOptionList(labels.length >= 2 ? labels : ['', ''])
       const currentAnswer = question.correct_answer == null ? '' : String(question.correct_answer)
       setAnswer(labels.includes(currentAnswer) ? currentAnswer : labels[0] || '')
     }
@@ -118,13 +119,13 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
     if (activeTab === 1 && level1) {
       setLevelId(level1.id)
       setKind('green_red')
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('Green')
       setQuestionTime('15')
     } else if (activeTab === 3 && level3) {
       setLevelId(level3.id)
       setKind('multiple_choice')
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('')
       setQuestionTime('120')
     } else if (levels.length && !levelId) {
@@ -156,31 +157,24 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
   const choiceOptions =
     kind === 'green_red'
       ? ['Green', 'Red']
-      : optionText
-          .split('\n')
-          .map((value) => value.trim())
-          .filter(Boolean)
+      : optionList.map((value) => value.trim()).filter(Boolean)
 
   function changeKind(value: string) {
     setKind(value)
     if (value === 'green_red') {
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('Green')
       setQuestionTime(levels.find((level) => level.id === levelId)?.level_number === 1 ? '15' : '30')
     } else {
-      setOptionText('')
+      setOptionList(['', ''])
       setAnswer('')
       setQuestionTime(levels.find((level) => level.id === levelId)?.level_number === 1 ? '15' : '90')
     }
   }
 
-  function changeOptions(value: string) {
-    setOptionText(value)
-    const next = value
-      .split('\n')
-      .map((option) => option.trim())
-      .filter(Boolean)
-    if (!next.includes(answer)) setAnswer(next[0] || '')
+  function changeOptions(nextOptions: string[]) {
+    syncAnswerWithOptions(optionList, nextOptions, answer, setAnswer)
+    setOptionList(nextOptions)
   }
 
   async function saveQuestion(event: React.FormEvent<HTMLFormElement>) {
@@ -254,6 +248,10 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
         if (insertError) throw insertError
         setPrompt('')
         setExplanation('')
+        if (kind === 'multiple_choice') {
+          setOptionList(['', ''])
+          setAnswer('')
+        }
         await refresh()
         notify('Question saved to the database as a draft')
       }
@@ -618,16 +616,15 @@ export default function DatabaseQuestionManager({ levels, questions, evidenceIte
                   </div>
                 </div>
               ) : (
-                <label className="full-field">
-                  Options <span className="field-hint">Enter one answer per line; use 2–6 clear choices.</span>
-                  <textarea
-                    required
-                    rows={4}
-                    value={optionText}
-                    onChange={(event) => changeOptions(event.target.value)}
-                    placeholder={'Investigate the concern first\nTake immediate corrective action\nGather more evidence'}
-                  />
-                </label>
+                <OptionsListEditor
+                  options={optionList}
+                  onChange={changeOptions}
+                  placeholders={[
+                    'Investigate the concern first',
+                    'Take immediate corrective action',
+                    'Gather more evidence',
+                  ]}
+                />
               )}
               <label className="full-field">
                 Correct answer
