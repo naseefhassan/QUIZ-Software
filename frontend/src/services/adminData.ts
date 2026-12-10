@@ -62,6 +62,26 @@ export type TieBreakerSubmissionRow = {
   submitted_at: string
 }
 
+/** Format a submitted or correct choice value, resolving green_red keys to their configured label. */
+export function formatQuestionChoiceLabel(
+  question: { kind?: string; options?: unknown[] },
+  raw: unknown,
+): string {
+  if (raw == null) return 'No answer submitted'
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw)
+  if (question.kind === 'green_red') {
+    const isRed = text.toLowerCase().startsWith('red')
+    const options = Array.isArray(question.options) ? question.options : []
+    const match = options.find((opt) => {
+      const label = typeof opt === 'object' && opt !== null ? (opt as { label?: string }).label : undefined
+      return typeof label === 'string' && label.toLowerCase().startsWith(isRed ? 'red' : 'green')
+    }) as { description?: string } | undefined
+    if (match?.description?.trim()) return match.description.trim()
+    return isRed ? 'Professionally unacceptable' : 'Professionally acceptable'
+  }
+  return text
+}
+
 /** Compute the highest positive evidence score achievable within the Action Points budget. */
 export function maxEvidencePointsWithinBudget(items: { ap_cost: number; points: number }[], budget: number): number {
   const cap = Math.max(0, Math.min(200, Math.floor(budget)))

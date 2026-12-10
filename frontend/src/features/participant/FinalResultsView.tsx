@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Award, Check, FileSearch } from 'lucide-react'
-import { maxEvidencePointsWithinBudget } from '../../services/adminData'
+import { formatQuestionChoiceLabel, maxEvidencePointsWithinBudget } from '../../services/adminData'
 import { EvidenceIcon } from '../../services/evidenceIcons'
 import type {
   Level2EvidenceItem,
@@ -23,20 +23,6 @@ type Props = {
   finalLevels: FinalLevelSummary[]
   evidenceOpens: Level2EvidenceOpen[]
   responses: Level2Response[]
-}
-
-function formatChoiceLabel(question: Level2Question, raw: unknown): string {
-  if (raw == null) return 'No answer submitted'
-  const text = String(raw)
-  if (question.kind === 'green_red' && Array.isArray(question.options)) {
-    const isRed = text.toLowerCase().startsWith('red')
-    const match = question.options.find(
-      (opt) => typeof opt?.label === 'string' && opt.label.toLowerCase().startsWith(isRed ? 'red' : 'green'),
-    )
-    if (match?.description?.trim()) return match.description.trim()
-    return isRed ? 'Professionally unacceptable' : 'Professionally acceptable'
-  }
-  return text
 }
 
 export default function FinalResultsView({ participantName, finalLevels, evidenceOpens, responses }: Props) {
@@ -287,9 +273,9 @@ export default function FinalResultsView({ participantName, finalLevels, evidenc
             item.questions.map((question) => {
               const submitted = responseMap.get(`question:${question.id}`)
               const hasAnswer = submitted != null && submitted.response != null
-              const selectedDisplay = hasAnswer ? formatChoiceLabel(question, submitted.response) : null
+              const selectedDisplay = hasAnswer ? formatQuestionChoiceLabel(question, submitted.response) : null
               const correctDisplay =
-                question.correct_answer == null ? 'Answer key not set' : formatChoiceLabel(question, question.correct_answer)
+                question.correct_answer == null ? 'Answer key not set' : formatQuestionChoiceLabel(question, question.correct_answer)
               const isCorrect =
                 hasAnswer &&
                 question.correct_answer != null &&

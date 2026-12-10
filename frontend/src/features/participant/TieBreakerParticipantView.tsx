@@ -51,6 +51,11 @@ export default function TieBreakerParticipantView({ token, tieBreaker, busy, err
   })
   const [tick, setTick] = useState(Date.now())
   const timeoutSubmittedRef = useRef(false)
+  const latestDraftRef = useRef(draftAnswers)
+  const latestSubmitRef = useRef(onSubmit)
+
+  latestDraftRef.current = draftAnswers
+  latestSubmitRef.current = onSubmit
 
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(draftAnswers))
@@ -71,13 +76,18 @@ export default function TieBreakerParticipantView({ token, tieBreaker, busy, err
   }, [tieBreaker.started_at, tieBreaker.duration_seconds, tick])
 
   useEffect(() => {
-    if (tieBreaker.submitted_at || tieBreaker.status !== 'live' || remaining !== 0 || timeoutSubmittedRef.current) return
-    timeoutSubmittedRef.current = true
+    if (tieBreaker.submitted_at || tieBreaker.status !== 'live') {
+      timeoutSubmittedRef.current = false
+      return
+    }
+    if (remaining !== 0 || timeoutSubmittedRef.current) return
     const timer = window.setTimeout(() => {
-      void onSubmit(draftAnswers, true)
-    }, 900)
+      if (timeoutSubmittedRef.current) return
+      timeoutSubmittedRef.current = true
+      void latestSubmitRef.current(latestDraftRef.current, true)
+    }, 800)
     return () => window.clearTimeout(timer)
-  }, [tieBreaker.submitted_at, tieBreaker.status, remaining, draftAnswers, onSubmit])
+  }, [tieBreaker.submitted_at, tieBreaker.status, remaining])
 
   if (tieBreaker.submitted_at) {
     const totalMax = tieBreaker.questions.reduce((sum, q) => sum + Number(q.points || 0), 0)

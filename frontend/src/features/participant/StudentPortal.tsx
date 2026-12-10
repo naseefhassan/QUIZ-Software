@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Check, Clock3, FileText, LoaderCircle, RotateCcw, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ArrowRight, Check, Clock3, FileText, LoaderCircle, RotateCcw, ShieldCheck } from 'lucide-react'
+import { formatQuestionChoiceLabel } from '../../services/adminData'
 import { supabase, supabaseConfigured } from '../../services/supabase'
-import ConfirmModal from '../../components/ConfirmModal'
 import Level2ParticipantView, {
   type Level2EvidenceItem,
   type Level2EvidenceOpen,
@@ -59,7 +59,35 @@ export default function StudentPortal() {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
   const [tick, setTick] = useState(Date.now())
-  const [confirmReset, setConfirmReset] = useState(false)
+  const [copyBlocked, setCopyBlocked] = useState(false)
+  const timeoutSubmittedForRef = useRef('')
+  const copyTimerRef = useRef<number | null>(null)
+
+  function isEditableTarget(target: EventTarget | null) {
+    return target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  }
+
+  function showCopyBlocked() {
+    setCopyBlocked(true)
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopyBlocked(false), 2000)
+  }
+
+  useEffect(() => {
+    if (!token || !state) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return
+      if ((event.ctrlKey || event.metaKey) && ['c', 'x', 'a', 'u'].includes(event.key.toLowerCase())) {
+        event.preventDefault()
+        if (event.key.toLowerCase() === 'c') showCopyBlocked()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+    }
+  }, [token, Boolean(state)])
 
   async function loadState(sessionToken: string) {
     if (!supabase) return
@@ -248,12 +276,19 @@ export default function StudentPortal() {
   }
 
   useEffect(() => {
-    if (level?.number === 2 || programStatus !== 'in_progress' || remaining !== 0 || priorResponse || busy) return
+    if (level?.number === 2 || programStatus !== 'in_progress' || remaining !== 0 || priorResponse || busy || !currentQuestion) return
+    if (selected && timeoutSubmittedForRef.current !== currentQuestion.id) {
+      timeoutSubmittedForRef.current = currentQuestion.id
+      const timer = window.setTimeout(() => {
+        void submitAnswer(selected, true)
+      }, 900)
+      return () => window.clearTimeout(timer)
+    }
     const timer = window.setTimeout(() => {
       void advanceProgramme()
     }, 2200)
     return () => window.clearTimeout(timer)
-  }, [programStatus, remaining, priorResponse, busy, currentQuestion?.id, level?.number])
+  }, [programStatus, remaining, priorResponse, busy, currentQuestion?.id, level?.number, selected])
 
   useEffect(() => {
     if (level?.number === 2 || programStatus !== 'in_progress' || !priorResponse || busy) return
@@ -265,14 +300,22 @@ export default function StudentPortal() {
 
   useEffect(() => {
     if (level?.number === 2 || programStatus !== 'in_progress' || levelRemaining !== 0 || busy) return
+    if (currentQuestion && selected && !priorResponse && timeoutSubmittedForRef.current !== currentQuestion.id) {
+      timeoutSubmittedForRef.current = currentQuestion.id
+      const timer = window.setTimeout(() => {
+        void submitAnswer(selected, true)
+      }, 900)
+      return () => window.clearTimeout(timer)
+    }
     const timer = window.setTimeout(() => {
       void advanceProgramme()
     }, 1200)
     return () => window.clearTimeout(timer)
-  }, [programStatus, levelRemaining, busy, currentQuestion?.id, level?.number])
+  }, [programStatus, levelRemaining, busy, currentQuestion?.id, level?.number, selected, priorResponse])
 
-  async function submitAnswer(value: unknown) {
-    if (!supabase || !token || !currentQuestion || remaining === 0 || levelRemaining === 0) return
+  async function submitAnswer(value: unknown, allowOnTimeout = false) {
+    if (!supabase || !token || !currentQuestion) return
+    if (!allowOnTimeout && (remaining === 0 || levelRemaining === 0)) return
     setBusy(true)
     setError('')
     const responseValue =
@@ -287,7 +330,9 @@ export default function StudentPortal() {
         p_question_id: currentQuestion.id,
         p_response: responseValue as never,
       })
-      if (submitError) throw submitError
+      if (submitError) {
+        if (!allowOnTimeout) throw submitError
+      }
       localStorage.removeItem(`hr-quiz-selection:${token}:${currentQuestion.id}`)
       setSelected('')
       const { data, error: advanceError } = await supabase.rpc('advance_participant_program', { p_session_token: token })
@@ -298,13 +343,6 @@ export default function StudentPortal() {
     } finally {
       setBusy(false)
     }
-  }
-
-  function resumeFromStart() {
-    localStorage.removeItem(answerKey(joinCode))
-    setToken('')
-    setState(null)
-    setError('')
   }
 
   if (!supabaseConfigured) {
@@ -421,10 +459,14 @@ export default function StudentPortal() {
   const renderLevelOneAnswers = () =>
     state.questions.map((question) => {
       const submitted = state.responses.find((response) => response.response_key === `question:${question.id}`)
-      const selectedAnswer = submitted?.response == null ? null : String(submitted.response)
-      const correctAnswer = question.correct_answer == null ? null : String(question.correct_answer)
+      const hasAnswer = submitted != null && submitted.response != null
+      const selectedDisplay = hasAnswer ? formatQuestionChoiceLabel(question, submitted.response) : null
+      const correctDisplay =
+        question.correct_answer == null ? null : formatQuestionChoiceLabel(question, question.correct_answer)
       const isCorrect =
-        selectedAnswer !== null && correctAnswer !== null && selectedAnswer.toLowerCase() === correctAnswer.toLowerCase()
+        hasAnswer &&
+        question.correct_answer != null &&
+        String(submitted.response).toLowerCase() === String(question.correct_answer).toLowerCase()
       return (
         <article className="reveal-question" key={question.id}>
           <div className="student-kicker">SITUATION {question.position}</div>
@@ -432,16 +474,16 @@ export default function StudentPortal() {
           <div className="answer-comparison">
             <div className="correct-answer">
               <strong>Correct answer</strong>
-              <span>{correctAnswer ?? 'Answer key not set'}</span>
+              <span>{correctDisplay ?? 'Answer key not set'}</span>
             </div>
             <div
               className={`participant-answer ${
-                selectedAnswer === null ? 'unanswered' : isCorrect ? 'answer-right' : 'answer-wrong'
+                !hasAnswer ? 'unanswered' : isCorrect ? 'answer-right' : 'answer-wrong'
               }`}
             >
               <strong>Your answer</strong>
-              <span>{selectedAnswer ?? 'No answer submitted'}</span>
-              {selectedAnswer !== null && <b>{isCorrect ? '✓ Correct' : '× Incorrect'}</b>}
+              <span>{selectedDisplay ?? 'No answer submitted'}</span>
+              {hasAnswer && <b>{isCorrect ? '✓ Correct' : '× Incorrect'}</b>}
             </div>
           </div>
           {question.explanation && <div className="question-explanation">{question.explanation}</div>}
@@ -452,7 +494,30 @@ export default function StudentPortal() {
   const isLevel2Active = level.number === 2 && (programStatus === 'in_progress' || programStatus === 'level_complete')
 
   return (
-    <main className="student-shell quiz-shell">
+    <main
+      className="student-shell quiz-shell no-copy-quiz"
+      onCopy={(event) => {
+        if (!isEditableTarget(event.target)) {
+          event.preventDefault()
+          showCopyBlocked()
+        }
+      }}
+      onCut={(event) => {
+        if (!isEditableTarget(event.target)) event.preventDefault()
+      }}
+      onContextMenu={(event) => {
+        if (!isEditableTarget(event.target)) {
+          event.preventDefault()
+          showCopyBlocked()
+        }
+      }}
+      onDragStart={(event) => event.preventDefault()}
+    >
+      {copyBlocked && (
+        <div className="copy-blocked-pill" role="status">
+          Copying questions and answers is disabled during the quiz.
+        </div>
+      )}
       <header className="student-top">
         <div className="student-brand small-brand">p</div>
         <div className="student-event-title">
@@ -479,29 +544,35 @@ export default function StudentPortal() {
                     : 'Review the level brief, then answer each question before its timer expires.'}
             </p>
           </div>
-          <div className="student-level-badge">LEVEL {level.number} / 3</div>
-        </div>
-
-        {programStatus === 'in_progress' && levelRemaining !== null && (
-          <div className={`level-time-remaining ${levelRemaining <= 30 ? 'timer-low' : ''}`}>
-            <Clock3 size={14} />
-            <span>Level time remaining</span>
-            <strong>
-              {Math.floor(levelRemaining / 60)}:{String(levelRemaining % 60).padStart(2, '0')}
-            </strong>
+          <div className="student-header-badges">
+            <div className="student-level-badge">LEVEL {level.number} / 3</div>
+            {programStatus === 'in_progress' && levelRemaining !== null && (
+              <div className="level-timer-chip" aria-label="Level time remaining">
+                <Clock3 size={14} />
+                <span>
+                  {Math.floor(levelRemaining / 60)}:{String(levelRemaining % 60).padStart(2, '0')}
+                </span>
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
         {programStatus === 'not_started' || programStatus === 'level_intro' ? (
           <section className="level-intro-screen">
             <div className="level-intro-icon">
               <FileText size={26} />
             </div>
-            <div className="student-kicker">LEVEL {level.number} OF 3 · READ BEFORE STARTING</div>
+            <div className="student-kicker">LEVEL {level.number} OF 3</div>
             <h2>{level.title}</h2>
-            <p className="level-intro-copy">
-              {level.instructions || 'Read the challenge instructions carefully. Your timer starts only after you begin this level.'}
-            </p>
+            <div className="level-intro-highlight">
+              <div className="level-intro-label">
+                <AlertTriangle size={14} />
+                <span>READ THIS BEFORE YOU BEGIN</span>
+              </div>
+              <p className="level-intro-copy">
+                {level.instructions || 'Read the challenge instructions carefully. Your timer starts only after you begin this level.'}
+              </p>
+            </div>
             <div className="level-intro-notice">
               <Clock3 size={17} />
               <span>Your question and level timers start when you click the button below.</span>
@@ -647,8 +718,8 @@ export default function StudentPortal() {
               ) : remaining === 0 ? (
                 <div className="answer-saved timeout-card">
                   <div className="student-kicker">TIME IS UP</div>
-                  <h3>Moving to the next question…</h3>
-                  <p>{error || 'Your answer was not received. We’ll continue automatically.'}</p>
+                  <h3>{selected ? 'Saving your selected answer…' : 'Moving to the next question…'}</h3>
+                  <p>{error || (selected ? 'Time ran out, so we are submitting the option you selected.' : 'Your answer was not received. We’ll continue automatically.')}</p>
                   {error && (
                     <button className="student-secondary" onClick={() => void advanceProgramme()}>
                       Try again
@@ -658,8 +729,8 @@ export default function StudentPortal() {
               ) : levelRemaining === 0 ? (
                 <div className="answer-saved timeout-card">
                   <div className="student-kicker">LEVEL TIME IS UP</div>
-                  <h3>Moving to the next level…</h3>
-                  <p>Your remaining questions were not answered. We’ll continue automatically.</p>
+                  <h3>{selected ? 'Saving your selected answer…' : 'Moving to the next level…'}</h3>
+                  <p>{selected ? 'Time ran out, so we are saving your selected option before continuing.' : 'Your remaining questions were not answered. We’ll continue automatically.'}</p>
                 </div>
               ) : options.length > 0 ? (
                 <div className="student-options">
@@ -718,22 +789,8 @@ export default function StudentPortal() {
           <span>
             <ShieldCheck size={14} /> Refresh safe · answers save when submitted
           </span>
-          <button onClick={() => setConfirmReset(true)}>This isn’t me</button>
         </footer>
       </section>
-      <ConfirmModal
-        open={confirmReset}
-        tone="warning"
-        title="Switch participant?"
-        message="This will sign you out of the current session on this browser and return to the event join screen."
-        itemPreview={`${state.participant.name}${state.participant.team ? ` · ${state.participant.team}` : ''}`}
-        confirmLabel="Switch participant"
-        onCancel={() => setConfirmReset(false)}
-        onConfirm={() => {
-          setConfirmReset(false)
-          resumeFromStart()
-        }}
-      />
     </main>
   )
 }

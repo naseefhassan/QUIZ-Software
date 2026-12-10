@@ -4,9 +4,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
   Coins,
   FileSearch,
   FolderOpen,
+  Info,
   LoaderCircle,
   Scale,
 } from 'lucide-react'
@@ -106,6 +108,11 @@ export default function Level2ParticipantView({
     }
   })
   const timeoutSubmittedRef = useRef(false)
+  const latestDraftRef = useRef(draftAnswers)
+  const latestSubmitRef = useRef(onSubmitRuling)
+
+  latestDraftRef.current = draftAnswers
+  latestSubmitRef.current = onSubmitRuling
 
   useEffect(() => {
     localStorage.setItem(storageStageKey, stage)
@@ -135,13 +142,18 @@ export default function Level2ParticipantView({
   }, [evidence, openedForLevel])
 
   useEffect(() => {
-    if (programStatus !== 'in_progress' || levelRemaining !== 0 || timeoutSubmittedRef.current) return
-    timeoutSubmittedRef.current = true
+    if (programStatus !== 'in_progress') {
+      timeoutSubmittedRef.current = false
+      return
+    }
+    if (levelRemaining !== 0 || timeoutSubmittedRef.current) return
     const timer = window.setTimeout(() => {
-      void onSubmitRuling(draftAnswers, true)
-    }, 1000)
+      if (timeoutSubmittedRef.current) return
+      timeoutSubmittedRef.current = true
+      void latestSubmitRef.current(latestDraftRef.current, true)
+    }, 800)
     return () => window.clearTimeout(timer)
-  }, [programStatus, levelRemaining, draftAnswers, onSubmitRuling])
+  }, [programStatus, levelRemaining])
 
   // Post-submission Level 2 Result breakdown
   if (programStatus === 'level_complete') {
@@ -282,7 +294,17 @@ export default function Level2ParticipantView({
       <div className="answer-saved timeout-card">
         <div className="student-kicker">LEVEL TIME IS UP</div>
         <h3>Saving your investigation and ruling…</h3>
-        <p>Your opened files and selected answers are being saved automatically.</p>
+        <p>{error || 'Your opened files and selected answers are being saved automatically.'}</p>
+        {error && (
+          <button
+            type="button"
+            className="student-secondary"
+            disabled={busy}
+            onClick={() => void onSubmitRuling(draftAnswers, true)}
+          >
+            {busy ? 'Saving…' : 'Try again'}
+          </button>
+        )}
       </div>
     )
   }
@@ -308,7 +330,10 @@ export default function Level2ParticipantView({
         {openedFiles.length > 0 && (
           <details className="student-evidence">
             <summary>
-              <FolderOpen size={15} /> Your opened case files <span>{openedFiles.length} inspected</span>
+              <FolderOpen size={15} />
+              <strong>Your opened case files</strong>
+              <span>{openedFiles.length} inspected</span>
+              <ChevronDown size={16} className="evidence-chevron" aria-hidden="true" />
             </summary>
             <div>
               {openedFiles.map((item) => (
@@ -391,8 +416,11 @@ export default function Level2ParticipantView({
     <section className="l2-shell">
       <div className="live-question l2-case-board">
         <div className="l2-board-header">
-          <div>
-            <div className="student-kicker">CASE FILE · ACTION POINTS LEFT: {apLeft} OF {apBudget}</div>
+          <div className="l2-case-question-wrap">
+            <div className="l2-case-question-badge">
+              <span className="l2-q-pill">Q</span>
+              <span className="student-kicker">CASE QUESTION · ACTION POINTS LEFT: {apLeft} OF {apBudget}</span>
+            </div>
             <p className="l2-case-prompt">
               {level.case_prompt?.trim() ||
                 level.instructions ||
@@ -402,8 +430,15 @@ export default function Level2ParticipantView({
           <div className="l2-ap-meter">
             <Coins size={15} />
             <span>
-              <strong>{apLeft}</strong> / {apBudget} AP
+              <strong>{apLeft}</strong> / {apBudget} AP left
             </span>
+          </div>
+        </div>
+
+        <div className="l2-ap-guide">
+          <Info size={15} />
+          <div>
+            <strong>How Action Points (AP) work:</strong> You have <b>{apBudget} AP</b> in total to inspect files below. Each file costs <b>1–3 AP</b> to unlock — you cannot open every file, and some sources may be biased or unhelpful. Your opened clues save automatically. When you are ready to answer, click <b>Go to ruling</b> (you can return to spend any leftover AP before submitting).
           </div>
         </div>
 

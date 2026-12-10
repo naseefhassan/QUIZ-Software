@@ -232,3 +232,32 @@
 .option-input-row{display:flex;align-items:center;gap:7px}
 .option-letter-badge{width:28px;height:28px;flex:none;border-radius:7px;background:#eef5f1;color:#2e6f54;display:grid;place-items:center;font-size:10px;font-weight:700}
 .option-input-row input{flex:1;min-width:0}
+
+/* Disable text selection & copying on participant quiz screen */
+.no-copy-quiz,.no-copy-quiz *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.no-copy-quiz input,.no-copy-quiz textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.copy-blocked-pill{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:20;background:#1e312c;color:#fff;font-size:11px;font-weight:600;padding:9px 14px;border-radius:20px;box-shadow:0 8px 24px #15251f33;pointer-events:none}
+
+/* Participant Timers (Red Highlight), Header Layout, Opening Message & Level 2 Question/AP UX */
+.student-header-badges{display:flex;flex-direction:column;align-items:flex-end;gap:7px;flex:none}
+.level-timer-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;background:#fff0ee;border:1px solid #f2c4be;color:#b83831;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 2px 8px #b8383112}
+.student-timer,.tb-timer-bar,.level-time-remaining{color:#b83831!important;background:#fff0ee!important;border:1px solid #f2c4be!important;font-weight:700}
+.student-timer strong,.tb-timer-bar strong,.level-time-remaining strong{color:#a82a24;font-weight:800;font-variant-numeric:tabular-nums}
+.level-intro-screen{background:#fff!important;border:1px solid #e1eae4!important;box-shadow:0 16px 48px #1a3b2e0a!important}
+.level-intro-screen h2{font:800 clamp(22px,3.6vw,30px)/1.25 Manrope!important;letter-spacing:-.6px;color:#182b24!important;margin:10px 0 14px!important}
+.level-intro-highlight{max-width:600px;margin:4px 0 6px;padding:18px 24px;border-radius:14px;background:#fff7ed;border:1.5px solid #f4b77d;box-shadow:0 6px 20px #d977060d;text-align:center}
+.level-intro-highlight .level-intro-copy{font-family:'DM Sans',sans-serif;color:#4a260a;font-weight:600;font-size:clamp(14px,1.7vw,15.5px);line-height:1.78;letter-spacing:-.01em;margin:0}
+.level-intro-notice{background:#fafcfb!important;border-color:#e4ece7!important;border-radius:24px!important;padding:10px 16px!important;font-size:11.5px!important;font-weight:600;color:#4f665c!important}
+.l2-case-question-wrap{flex:1;min-width:0;display:grid;gap:10px}
+.l2-case-question-badge{display:inline-flex;align-items:center;gap:8px}
+.l2-q-pill{width:24px;height:24px;border-radius:7px;background:#17795f;color:#fff;display:grid;place-items:center;font:800 12px Manrope;flex:none}
+.l2-case-prompt{margin:0;padding:13px 15px;border-radius:10px;background:#f4faf6;border:1px solid #d2e7da;border-left:4px solid #17795f;font-size:14px;font-weight:700;line-height:1.65;color:#1b332b;white-space:pre-wrap}
+.l2-ap-guide{display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border-radius:10px;background:#f7fafc;border:1px solid #dce6ef;color:#334c61;font-size:11px;line-height:1.55}
+.l2-ap-guide svg{flex:none;margin-top:2px;color:#376fa1}
+.student-evidence summary{gap:8px}
+.student-evidence summary span{margin-left:auto}
+.evidence-chevron{color:#426451;transition:transform .2s ease;flex:none}
+.student-evidence[open] .evidence-chevron{transform:rotate(180deg)}
+@media(max-width:600px){.student-header-badges{flex-direction:row;align-items:center;justify-content:space-between;width:100%;margin-top:10px}.student-level-badge{margin-top:0}}
+
+.level-intro-label{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-bottom:9px;padding:4px 10px;border-radius:20px;background:#ffedd5;color:#9a3412;font-size:10px;font-weight:800;letter-spacing:.9px}
